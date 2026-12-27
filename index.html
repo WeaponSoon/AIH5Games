@@ -807,6 +807,7 @@
        * 新增游戏：把子目录建好，并在下方数组中加入一项即可。
        */
       const GAMES = [
+        { slug: 'sky-blaze', title: '飞机大战', icon: '✈️', category: '街机', tags: ['3A', '弹幕', 'WebGL2'], color: '#4fe6ff', status: 'ready', desc: '3A 级 H5 纵版弹幕射击：程序化 3D 战机、HDR 多级辉光、环形行星星海与巨型 BOSS 战。' },
         { slug: 'dusk-harbor', title: '暮色港湾', icon: '🌆', category: '街机', tags: ['开放世界', 'GTA', '驾驶'], color: '#ff6f91', status: 'ready', desc: 'GTA 风格 H5 开放世界：第三人称探索、Blender 载具驾驶与委托任务，完整延迟渲染管线。' },
         { slug: 'ember-circuit', title: '余烬环道', icon: '🏎️', category: '竞速', tags: ['3A', '竞速', 'WebGL2'], color: '#ff9a3d', status: 'ready', desc: '3A 级 H5 赛车竞速：Blender 写实赛车模型，峡谷赛道 3 圈决胜，延迟渲染 · SSR · 体积光雾 · GI。' },
         { slug: 'ember-outpost', title: '余烬前哨', icon: '🎯', category: '街机', tags: ['3A', 'FPS', 'WebGL2'], color: '#ff7a3d', status: 'ready', desc: '3A 级 H5 第一人称射击：延迟渲染 · PBR · SSR · 体积光雾。' },
@@ -817,7 +818,6 @@
         { slug: 'minesweeper',title: '扫雷',       icon: '💣', category: '益智', tags: ['推理', '经典'], color: '#ef4444', status: 'soon', desc: '根据数字线索排雷，考验你的逻辑推理。' },
         { slug: 'gomoku',     title: '五子棋',     icon: '⚫', category: '棋牌', tags: ['对战', '策略'], color: '#a78bfa', status: 'soon', desc: '经典棋类对弈，先连成五子的一方获胜。' },
         { slug: 'memory',     title: '记忆翻牌',   icon: '🃏', category: '休闲', tags: ['记忆', '配对'], color: '#fb923c', status: 'soon', desc: '翻开卡牌记住图案，用最少步数完成配对。' },
-        { slug: 'plane',      title: '飞机大战',   icon: '🚀', category: '街机', tags: ['射击', '动作'], color: '#60a5fa', status: 'soon', desc: '驾驶战机穿越弹幕，击落来袭的敌机。' },
         { slug: 'tictactoe',  title: '井字棋',     icon: '⭕', category: '棋牌', tags: ['对战', '轻松'], color: '#2dd4bf', status: 'soon', desc: '三子连成一线即可获胜，支持人机对战。' },
         { slug: 'sudoku',     title: '数独',       icon: '🧩', category: '益智', tags: ['数字', '推理'], color: '#c084fc', status: 'soon', desc: '在九宫格中填入数字，满足每行、每列、每宫。' },
         { slug: 'maze',       title: '迷宫',       icon: '🌀', category: '益智', tags: ['探索', '闯关'], color: '#34d399', status: 'soon', desc: '在迷宫中寻找出路，收集沿途的隐藏道具。' },

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#04030c" />
+  <meta name="description" content="飞机大战 · SKY BLAZE — 3A 级华丽纵版弹幕射击：程序化 3D 战机、HDR 多级辉光、环形行星背景与巨型 BOSS 战。" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="full-screen" content="yes" />
+  <meta name="x5-fullscreen" content="true" />
+  <meta name="browsermode" content="application" />
+  <title>飞机大战 · SKY BLAZE — H5 弹幕射击</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈️</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game" aria-label="飞机大战 游戏画面"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="damageVignette"></div>
+    <div id="warnVignette"></div>
+
+    <div class="hud-top-left">
+      <div class="hud-label">SCORE</div>
+      <div id="scoreVal" class="score">0</div>
+      <div id="comboWrap" class="combo"><span id="comboVal">×1.0</span><small id="comboCount">0 COMBO</small></div>
+    </div>
+
+    <div class="hud-top-center">
+      <div id="waveTag" class="wave-tag">WAVE 1 / 9</div>
+      <div id="bossBar" class="boss-bar">
+        <div class="boss-name">虚空利维坦 <span>VOID LEVIATHAN</span><b id="bossPhase">PHASE 1</b></div>
+        <div class="boss-track"><i id="bossFill"></i></div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <button id="btnPause" class="icon-btn" type="button" aria-label="暂停">❚❚</button>
+    </div>
+
+    <div id="banner">
+      <div class="banner-kicker" id="bannerKicker"></div>
+      <div class="banner-title" id="bannerTitle"></div>
+    </div>
+
+    <div class="hud-bottom-left">
+      <div class="hp-row">
+        <span class="lbl">HULL</span>
+        <div class="bar"><i id="hpFill"></i></div>
+        <b id="hpNum">100</b>
+      </div>
+      <div class="weapon-row">
+        <span class="lbl">WEAPON</span>
+        <div class="pips" id="weaponPips"><i></i><i></i><i></i><i></i><i></i></div>
+        <span id="weaponLv">LV.1</span>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right">
+      <div class="bomb-count">
+        <span class="lbl">BOMB</span>
+        <b id="bombNum">3</b>
+      </div>
+    </div>
+
+    <div id="popups"></div>
+
+    <div id="touchUI">
+      <button id="btnBomb" class="tbtn bomb" type="button">BOMB <b id="bombNumTouch">3</b></button>
+    </div>
+
+    <div id="hudHint">WASD / 方向键 · 鼠标移动 · 自动开火 · X / 右键 炸弹 · P 暂停 · M 静音</div>
+  </div>
+
+  <div id="overlay" style="display:none">
+    <div id="overlayContent"></div>
+  </div>
+
+  <div id="boot">
+    <div class="boot-inner">
+      <div class="boot-logo">飞机大战</div>
+      <div class="boot-sub">S K Y &nbsp; B L A Z E</div>
+      <div class="boot-bar"><i></i></div>
+      <div class="boot-text">正在锻造战机 · 点亮星环 · 编译 HDR 辉光管线…</div>
+    </div>
+  </div>
+
+  <noscript><p style="color:#fff;text-align:center;padding:24px">请启用 JavaScript 以运行游戏。</p></noscript>
+
+  <script src="js/math.js"></script>
+  <script src="js/gl.js"></script>
+  <script src="js/mesh.js"></script>
+  <script src="js/shaders.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
