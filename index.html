@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f1a" />
+  <meta name="description" content="H5 游戏厅 —— 无需下载、即点即玩的 H5 小游戏合集。" />
+  <title>H5 游戏厅 · 打开浏览器，立刻开玩</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎮</text></svg>" />
+  <style>
+    :root {
+      --bg: #0b0f1a;
+      --text: #eef2f8;
+      --muted: #93a0b5;
+      --faint: #6b7a90;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --accent: #8b5cf6;
+      --accent-2: #22d3ee;
+      --radius: 20px;
+      --container: 1120px;
+      --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    *,
+    *::before,
+    *::after { box-sizing: border-box; }
+
+    [hidden] { display: none !important; }
+
+    html { -webkit-text-size-adjust: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      position: relative;
+      overflow-x: hidden;
+      font-family: var(--font);
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    button, input { font: inherit; }
+
+    ::selection { background: rgba(139, 92, 246, 0.45); }
+
+    :focus-visible {
+      outline: 2px solid #a78bfa;
+      outline-offset: 3px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* ---------- 背景 ---------- */
+    .bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+      background:
+        radial-gradient(900px 520px at 8% -10%, rgba(124, 58, 237, 0.30), transparent 65%),
+        radial-gradient(820px 560px at 96% 4%, rgba(8, 145, 178, 0.22), transparent 65%),
+        radial-gradient(760px 520px at 50% 112%, rgba(219, 39, 119, 0.14), transparent 68%),
+        var(--bg);
+    }
+
+    .bg::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      background-size: 46px 46px;
+      -webkit-mask-image: radial-gradient(ellipse 85% 55% at 50% 0%, #000 25%, transparent 78%);
+      mask-image: radial-gradient(ellipse 85% 55% at 50% 0%, #000 25%, transparent 78%);
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.4;
+      animation: drift 18s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+
+    .orb-1 { width: 380px; height: 380px; left: -120px; top: -140px; background: #7c3aed; }
+    .orb-2 { width: 340px; height: 340px; right: -140px; top: 18%; background: #0e7490; animation-delay: -7s; }
+
+    /* ---------- 布局 ---------- */
+    .page {
+      width: min(100% - 48px, var(--container));
+      margin: 0 auto;
+    }
+
+    /* ---------- 顶栏 ---------- */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 22px 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      line-height: 1;
+      background: linear-gradient(135deg, #8b5cf6, #22d3ee);
+      box-shadow: 0 8px 22px -6px rgba(139, 92, 246, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .brand-text strong {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .brand-text small {
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.2em;
+      color: var(--faint);
+      text-transform: uppercase;
+    }
+
+    .top-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .top-tag i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 10px #34d399;
+    }
+
+    /* ---------- Hero ---------- */
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 32px;
+      padding: 46px 0 8px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #a5b4fc;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 26px;
+      height: 1px;
+      background: linear-gradient(90deg, #8b5cf6, transparent);
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(2.5rem, 6.2vw, 4.3rem);
+      line-height: 1.08;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+
+    .grad {
+      background: linear-gradient(100deg, #c4b5fd 0%, #818cf8 30%, #38bdf8 62%, #2dd4bf 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 8px 28px rgba(99, 102, 241, 0.3));
+    }
+
+    .lead {
+      margin: 20px 0 0;
+      max-width: 40em;
+      font-size: 15.5px;
+      line-height: 1.8;
+      color: var(--muted);
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 26px;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.045);
+      color: #cbd5e1;
+      font-size: 12.5px;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .hero-art {
+      position: relative;
+      width: 300px;
+      height: 250px;
+      flex: none;
+    }
+
+    .hero-art::before {
+      content: "";
+      position: absolute;
+      inset: 28px;
+      border-radius: 50%;
+      background: conic-gradient(from 120deg, rgba(139, 92, 246, 0.4), rgba(34, 211, 238, 0.32), rgba(244, 114, 182, 0.28), rgba(139, 92, 246, 0.4));
+      filter: blur(38px);
+      opacity: 0.8;
+    }
+
+    .tile {
+      --rot: 0deg;
+      position: absolute;
+      display: grid;
+      place-items: center;
+      border-radius: 24px;
+      line-height: 1;
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      animation: bob 6s ease-in-out infinite;
+    }
+
+    .tile.t1 { width: 104px; height: 104px; top: 20px; left: 98px; font-size: 52px; --rot: -8deg; z-index: 2; }
+    .tile.t2 { width: 78px; height: 78px; top: 124px; left: 16px; font-size: 36px; --rot: -12deg; animation-delay: -2s; }
+    .tile.t3 { width: 86px; height: 86px; top: 140px; left: 190px; font-size: 40px; --rot: 10deg; animation-delay: -4s; }
+
+    /* ---------- 工具栏 ---------- */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px 18px;
+      margin: 38px 0 22px;
+    }
+
+    .search {
+      position: relative;
+      flex: 1 1 240px;
+      max-width: 340px;
+    }
+
+    .search > svg {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .search input {
+      width: 100%;
+      height: 44px;
+      padding: 0 44px 0 42px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .search input::placeholder { color: var(--faint); }
+
+    .search input::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    .search input:focus {
+      border-color: rgba(139, 92, 246, 0.75);
+      background: rgba(255, 255, 255, 0.07);
+      box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.16);
+    }
+
+    .search kbd {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--faint);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      pointer-events: none;
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .search-clear:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      height: 36px;
+      padding: 0 15px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 0.2s, border-color 0.2s, background 0.2s, box-shadow 0.2s, transform 0.15s;
+    }
+
+    .chip:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .chip:active { transform: scale(0.97); }
+
+    .chip.active {
+      color: #fff;
+      border-color: transparent;
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.95), rgba(99, 102, 241, 0.95));
+      box-shadow: 0 6px 18px -4px rgba(139, 92, 246, 0.55);
+    }
+
+    .chip-n {
+      margin-left: 5px;
+      font-size: 11px;
+      opacity: 0.65;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ---------- 卡片网格 ---------- */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      --c: #8b5cf6;
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      flex-direction: column;
+      min-height: 198px;
+      padding: 20px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.028));
+      color: inherit;
+      text-decoration: none;
+      overflow: hidden;
+      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+      animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      z-index: -1;
+      opacity: 0;
+      background: radial-gradient(320px 150px at 20% 0%, color-mix(in srgb, var(--c) 28%, transparent), transparent 72%);
+      transition: opacity 0.25s ease;
+    }
+
+    a.card:hover,
+    a.card:focus-visible {
+      transform: translateY(-5px);
+      border-color: color-mix(in srgb, var(--c) 55%, transparent);
+      box-shadow:
+        0 18px 40px -18px color-mix(in srgb, var(--c) 60%, transparent),
+        0 0 0 1px color-mix(in srgb, var(--c) 20%, transparent);
+    }
+
+    a.card:hover::before,
+    a.card:focus-visible::before { opacity: 1; }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-icon {
+      width: 52px;
+      height: 52px;
+      display: grid;
+      place-items: center;
+      border-radius: 16px;
+      font-size: 27px;
+      line-height: 1;
+      background: color-mix(in srgb, var(--c) 20%, transparent);
+      border: 1px solid color-mix(in srgb, var(--c) 36%, transparent);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: transform 0.25s ease;
+    }
+
+    a.card:hover .card-icon { transform: scale(1.06) rotate(-4deg); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .badge.ready {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.32);
+    }
+
+    .badge.ready::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 8px #34d399;
+    }
+
+    .badge.soon {
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+    }
+
+    .card-title {
+      margin: 16px 0 6px;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+    }
+
+    .card-desc {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--muted);
+    }
+
+    .card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .card-desc + .card-foot { margin-top: 16px; }
+    .card-foot { margin-top: auto; }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tags span {
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.045);
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+
+    .play {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: none;
+      font-size: 13px;
+      font-weight: 600;
+      color: color-mix(in srgb, var(--c) 68%, #fff);
+      white-space: nowrap;
+      transition: gap 0.2s ease;
+    }
+
+    a.card:hover .play { gap: 8px; }
+
+    .card.is-soon { cursor: default; }
+
+    .card.is-soon .card-icon {
+      opacity: 0.82;
+      filter: saturate(0.75);
+    }
+
+    .card.is-soon .play {
+      color: var(--faint);
+      font-weight: 500;
+    }
+
+    .card.is-soon:hover { border-color: color-mix(in srgb, var(--c) 32%, var(--border)); }
+
+    /* ---------- 空状态 ---------- */
+    .empty {
+      margin-top: 4px;
+      padding: 64px 20px 72px;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, 0.02);
+      text-align: center;
+    }
+
+    .empty-icon {
+      margin-bottom: 12px;
+      font-size: 44px;
+      line-height: 1;
+    }
+
+    .empty p {
+      margin: 0 0 18px;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    .btn-reset {
+      height: 38px;
+      padding: 0 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .btn-reset:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    /* ---------- 页脚 ---------- */
+    .footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 20px;
+      margin-top: 72px;
+      padding: 26px 0 40px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 12.5px;
+      color: var(--faint);
+    }
+
+    .footer p { margin: 0; }
+    .footer .heart { color: #f472b6; }
+
+    /* ---------- 动画 ---------- */
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(14px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes bob {
+      0%, 100% { transform: translateY(0) rotate(var(--rot, 0deg)); }
+      50% { transform: translateY(-12px) rotate(var(--rot, 0deg)); }
+    }
+
+    @keyframes drift {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(40px, 30px, 0) scale(1.12); }
+    }
+
+    /* ---------- 响应式 ---------- */
+    @media (max-width: 860px) {
+      .hero { grid-template-columns: 1fr; padding-top: 30px; }
+      .hero-art { display: none; }
+    }
+
+    @media (max-width: 640px) {
+      .page { width: min(100% - 32px, var(--container)); }
+      .topbar { padding: 16px 0; }
+      .hero { padding-top: 22px; gap: 0; }
+      .hero h1 { font-size: clamp(2.2rem, 10.5vw, 3rem); }
+      .lead { margin-top: 16px; font-size: 14.5px; }
+      .meta { margin-top: 20px; }
+      .toolbar { margin: 28px 0 18px; }
+      .search { flex-basis: 100%; max-width: none; }
+      .search kbd { display: none; }
+      .chips {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 4px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+      }
+      .chips::-webkit-scrollbar { display: none; }
+      .chip { flex: none; }
+      .card { min-height: 186px; padding: 18px; }
+      .footer { margin-top: 52px; }
+    }
+
+    @media (max-width: 420px) {
+      .top-tag { display: none; }
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.001ms !important;
+        animation-delay: 0s !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+  </div>
+
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="H5 游戏厅首页">
+        <span class="brand-logo" aria-hidden="true">🎮</span>
+        <span class="brand-text">
+          <strong>H5 游戏厅</strong>
+          <small>H5 Arcade</small>
+        </span>
+      </a>
+      <span class="top-tag"><i aria-hidden="true"></i>纯前端 · 即点即玩</span>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow">H5 Game Collection</div>
+          <h1>打开浏览器，<br /><span class="grad">立刻开玩。</span></h1>
+          <p class="lead">精选 H5 小游戏合集，无需下载与安装。手机、平板、电脑，点开就能玩。</p>
+          <div class="meta">
+            <span class="meta-pill" id="statText">加载中…</span>
+            <span class="meta-pill">📱 移动端适配</span>
+            <span class="meta-pill">⚡ 即点即玩</span>
+          </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="tile t1">🎮</div>
+          <div class="tile t2">🕹️</div>
+          <div class="tile t3">👾</div>
+        </div>
+      </section>
+
+      <section class="games" aria-labelledby="gamesTitle">
+        <h2 class="sr-only" id="gamesTitle">游戏列表</h2>
+
+        <div class="toolbar">
+          <div class="search">
+            <label class="sr-only" for="search">搜索游戏</label>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+            <input id="search" type="search" placeholder="搜索游戏…" autocomplete="off" spellcheck="false" />
+            <kbd id="searchKbd" aria-hidden="true">/</kbd>
+            <button class="search-clear" id="searchClear" type="button" aria-label="清空搜索" hidden>✕</button>
+          </div>
+          <div class="chips" id="chips" role="group" aria-label="按分类筛选"></div>
+        </div>
+
+        <div class="grid" id="grid"></div>
+
+        <div class="empty" id="empty" hidden>
+          <div class="empty-icon" aria-hidden="true">🕹️</div>
+          <p>没有找到匹配的游戏，换个关键词试试吧。</p>
+          <button class="btn-reset" id="resetBtn" type="button">清空筛选</button>
+        </div>
+
+        <p class="sr-only" id="liveInfo" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>H5 游戏厅 · 纯前端 · 无需安装</p>
+      <p>更多游戏正在陆续加入 <span class="heart" aria-hidden="true">♥</span></p>
+    </footer>
+  </div>
+
+  <noscript>
+    <p style="text-align:center;padding:24px;color:#93a0b5">请启用 JavaScript 以浏览游戏目录。</p>
+  </noscript>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /**
+       * 游戏清单
+       * - slug   : 子目录名，游戏入口为 ./slug/index.html
+       * - status : 'ready' 已上线（卡片可点击） | 'soon' 制作中（占位）
+       * - color  : 卡片主题色（十六进制）
+       * 新增游戏：把子目录建好，并在下方数组中加入一项即可。
+       */
+      const GAMES = [
+        { slug: 'ember-outpost', title: '余烬前哨', icon: '🎯', category: '街机', tags: ['3A', 'FPS', 'WebGL2'], color: '#ff7a3d', status: 'ready', desc: '3A 级 H5 第一人称射击：延迟渲染 · PBR · SSR · 体积光雾。' },
+        { slug: '2048',       title: '2048',       icon: '🔢', category: '益智', tags: ['数字', '合并'], color: '#f59e0b', status: 'soon', desc: '滑动合并相同数字，一步步挑战 2048 高分。' },
+        { slug: 'snake',      title: '贪吃蛇',     icon: '🐍', category: '街机', tags: ['经典', '反应'], color: '#22c55e', status: 'soon', desc: '控制小蛇吃掉食物，别撞墙也别咬到自己。' },
+        { slug: 'tetris',     title: '俄罗斯方块', icon: '🧱', category: '益智', tags: ['经典', '消除'], color: '#38bdf8', status: 'soon', desc: '旋转、堆叠并消除方块，坚持到最后一刻。' },
+        { slug: 'breakout',   title: '打砖块',     icon: '🏓', category: '街机', tags: ['弹球', '反应'], color: '#f472b6', status: 'soon', desc: '控制挡板反弹小球，击碎场上所有砖块。' },
+        { slug: 'minesweeper',title: '扫雷',       icon: '💣', category: '益智', tags: ['推理', '经典'], color: '#ef4444', status: 'soon', desc: '根据数字线索排雷，考验你的逻辑推理。' },
+        { slug: 'gomoku',     title: '五子棋',     icon: '⚫', category: '棋牌', tags: ['对战', '策略'], color: '#a78bfa', status: 'soon', desc: '经典棋类对弈，先连成五子的一方获胜。' },
+        { slug: 'memory',     title: '记忆翻牌',   icon: '🃏', category: '休闲', tags: ['记忆', '配对'], color: '#fb923c', status: 'soon', desc: '翻开卡牌记住图案，用最少步数完成配对。' },
+        { slug: 'plane',      title: '飞机大战',   icon: '🚀', category: '街机', tags: ['射击', '动作'], color: '#60a5fa', status: 'soon', desc: '驾驶战机穿越弹幕，击落来袭的敌机。' },
+        { slug: 'tictactoe',  title: '井字棋',     icon: '⭕', category: '棋牌', tags: ['对战', '轻松'], color: '#2dd4bf', status: 'soon', desc: '三子连成一线即可获胜，支持人机对战。' },
+        { slug: 'sudoku',     title: '数独',       icon: '🧩', category: '益智', tags: ['数字', '推理'], color: '#c084fc', status: 'soon', desc: '在九宫格中填入数字，满足每行、每列、每宫。' },
+        { slug: 'maze',       title: '迷宫',       icon: '🌀', category: '益智', tags: ['探索', '闯关'], color: '#34d399', status: 'soon', desc: '在迷宫中寻找出路，收集沿途的隐藏道具。' },
+        { slug: 'puzzle',     title: '拼图',       icon: '🖼️', category: '休闲', tags: ['图片', '益智'], color: '#fbbf24', status: 'soon', desc: '拖动碎片还原完整图片，多种难度可选。' },
+        { slug: 'whack',      title: '打地鼠',     icon: '🔨', category: '休闲', tags: ['反应', '轻松'], color: '#f87171', status: 'soon', desc: '地鼠冒头就敲下去，看看你能得多少分。' },
+        { slug: 'link',       title: '连连看',     icon: '🀄', category: '休闲', tags: ['匹配', '消除'], color: '#4ade80', status: 'soon', desc: '找出图案相同且路径不超过两次转弯的方块。' }
+      ];
+
+      const CATEGORY_ORDER = ['益智', '街机', '棋牌', '休闲'];
+
+      const gridEl = document.getElementById('grid');
+      const chipsEl = document.getElementById('chips');
+      const searchEl = document.getElementById('search');
+      const clearEl = document.getElementById('searchClear');
+      const kbdEl = document.getElementById('searchKbd');
+      const emptyEl = document.getElementById('empty');
+      const resetEl = document.getElementById('resetBtn');
+      const statEl = document.getElementById('statText');
+      const liveEl = document.getElementById('liveInfo');
+
+      const state = { category: '全部', query: '' };
+
+      const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
+
+      const safeColor = (color) => (/^#[0-9a-f]{3,8}$/i.test(color || '') ? color : '#8b5cf6');
+
+      const isReady = (game) => game.status === 'ready';
+
+      function updateStats() {
+        const readyCount = GAMES.filter(isReady).length;
+        statEl.textContent = readyCount > 0
+          ? `已上线 ${readyCount} 款 · 共 ${GAMES.length} 款`
+          : `共 ${GAMES.length} 款 · 持续更新中`;
+      }
+
+      function renderChips() {
+        const counts = {};
+        for (const game of GAMES) {
+          counts[game.category] = (counts[game.category] || 0) + 1;
+        }
+        const categories = ['全部', ...CATEGORY_ORDER.filter((cat) => counts[cat])];
+
+        chipsEl.innerHTML = categories.map((cat) => {
+          const count = cat === '全部' ? GAMES.length : counts[cat];
+          const active = state.category === cat;
+          return `<button class="chip${active ? ' active' : ''}" type="button" data-cat="${esc(cat)}" aria-pressed="${active}">${esc(cat)}<span class="chip-n">${count}</span></button>`;
+        }).join('');
+      }
+
+      function getFilteredGames() {
+        const keyword = state.query.trim().toLowerCase();
+
+        return GAMES
+          .map((game, index) => ({ game, index }))
+          .filter(({ game }) => state.category === '全部' || game.category === state.category)
+          .filter(({ game }) => {
+            if (!keyword) return true;
+            const haystack = [game.title, game.desc, game.category, ...(game.tags || [])].join(' ').toLowerCase();
+            return haystack.includes(keyword);
+          })
+          .sort((a, b) => {
+            const readyDiff = (isReady(a.game) ? 0 : 1) - (isReady(b.game) ? 0 : 1);
+            return readyDiff || a.index - b.index;
+          })
+          .map(({ game }) => game);
+      }
+
+      function cardHTML(game, index) {
+        const ready = isReady(game);
+        const color = safeColor(game.color);
+        const tags = [game.category, ...(game.tags || [])]
+          .map((tag) => `<span>${esc(tag)}</span>`)
+          .join('');
+
+        const body = `
+          <div class="card-top">
+            <div class="card-icon" aria-hidden="true">${esc(game.icon)}</div>
+            ${ready ? '<span class="badge ready">可玩</span>' : '<span class="badge soon">制作中</span>'}
+          </div>
+          <h3 class="card-title">${esc(game.title)}</h3>
+          <p class="card-desc">${esc(game.desc)}</p>
+          <div class="card-foot">
+            <div class="tags">${tags}</div>
+            <span class="play">${ready ? '开始 <span aria-hidden="true">→</span>' : '敬请期待'}</span>
+          </div>`;
+
+        const style = `--c:${color};animation-delay:${Math.min(index, 10) * 45}ms`;
+
+        if (ready) {
+          return `<a class="card" href="./${encodeURIComponent(game.slug)}/" style="${style}" aria-label="开始游戏：${esc(game.title)}">${body}</a>`;
+        }
+        return `<article class="card is-soon" style="${style}" aria-label="${esc(game.title)}（制作中）">${body}</article>`;
+      }
+
+      function renderCards() {
+        const list = getFilteredGames();
+        gridEl.innerHTML = list.map(cardHTML).join('');
+        emptyEl.hidden = list.length > 0;
+        liveEl.textContent = `当前显示 ${list.length} 款游戏`;
+      }
+
+      function syncClearButton() {
+        const hasText = searchEl.value.length > 0;
+        clearEl.hidden = !hasText;
+        kbdEl.hidden = hasText;
+      }
+
+      function resetFilters() {
+        state.category = '全部';
+        state.query = '';
+        searchEl.value = '';
+        syncClearButton();
+        renderChips();
+        renderCards();
+      }
+
+      chipsEl.addEventListener('click', (event) => {
+        const chip = event.target.closest('.chip');
+        if (!chip) return;
+        state.category = chip.dataset.cat;
+        renderChips();
+        renderCards();
+      });
+
+      searchEl.addEventListener('input', () => {
+        state.query = searchEl.value;
+        syncClearButton();
+        renderCards();
+      });
+
+      clearEl.addEventListener('click', () => {
+        searchEl.value = '';
+        state.query = '';
+        syncClearButton();
+        renderCards();
+        searchEl.focus();
+      });
+
+      resetEl.addEventListener('click', () => {
+        resetFilters();
+        searchEl.focus();
+      });
+
+      searchEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && searchEl.value) {
+          event.preventDefault();
+          searchEl.value = '';
+          state.query = '';
+          syncClearButton();
+          renderCards();
+        }
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        event.preventDefault();
+        searchEl.focus();
+      });
+
+      updateStats();
+      renderChips();
+      renderCards();
+      syncClearButton();
+    })();
+  </script>
+</body>
+</html>
