@@ -131,7 +131,7 @@
           <div class="controls-grid touch-grid">
             <div><kbd>左摇杆</kbd><span>移动</span></div>
             <div><kbd>右侧滑动</kbd><span>瞄准</span></div>
-            <div><kbd>开火</kbd><span>按住射击</span></div>
+            <div><kbd>开火</kbd><span>射击·拖动瞄准</span></div>
             <div><kbd>瞄准</kbd><span>切换机瞄</span></div>
             <div><kbd>换弹</kbd><span>装填弹匣</span></div>
             <div><kbd>跳跃</kbd><span>起跳</span></div>
@@ -699,17 +699,21 @@
         try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
         e.preventDefault();
       };
-      const lookMove = (e) => {
-        if (e.pointerId !== this.lookPointer) return;
-        if (this.state !== 'playing' || this.rotateBlocked) return;
-        const dx = e.clientX - this.lookLastX, dy = e.clientY - this.lookLastY;
-        this.lookLastX = e.clientX; this.lookLastY = e.clientY;
+      // shared touch-look update (used by canvas drag and by dragging while holding fire)
+      const applyTouchLook = (dx, dy) => {
         const sens = 0.0046 * (1 - this.adsT * 0.35);
         const p = this.player;
         p.yaw -= dx * sens;
         p.pitch = clamp(p.pitch - dy * sens, -1.42, 1.42);
         this.swayX = clamp(this.swayX - dx * 0.00045, -0.022, 0.022);
         this.swayY = clamp(this.swayY - dy * 0.00045, -0.018, 0.018);
+      };
+      const lookMove = (e) => {
+        if (e.pointerId !== this.lookPointer) return;
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        const dx = e.clientX - this.lookLastX, dy = e.clientY - this.lookLastY;
+        this.lookLastX = e.clientX; this.lookLastY = e.clientY;
+        applyTouchLook(dx, dy);
         e.preventDefault();
       };
       const lookEnd = (e) => {
@@ -723,16 +727,26 @@
       canvas.addEventListener('pointercancel', lookEnd);
       canvas.addEventListener('lostpointercapture', lookEnd);
 
-      // --- fire (hold) ---
+      // --- fire (hold) + drag-to-look with the same finger ---
       const fireBtn = el.btnFire;
       let firePid = null;
+      let fireLastX = 0, fireLastY = 0;
       fireBtn.addEventListener('pointerdown', (e) => {
         if (this.state !== 'playing' || this.rotateBlocked) return;
         firePid = e.pointerId;
+        fireLastX = e.clientX; fireLastY = e.clientY;
         try { fireBtn.setPointerCapture(e.pointerId); } catch (err) {}
         this.input.fire = true;
         fireBtn.classList.add('active');
         prevent(e);
+      });
+      fireBtn.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== firePid) return;
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        const dx = e.clientX - fireLastX, dy = e.clientY - fireLastY;
+        fireLastX = e.clientX; fireLastY = e.clientY;
+        if (dx !== 0 || dy !== 0) applyTouchLook(dx, dy);
+        e.preventDefault();
       });
       const fireEnd = (e) => {
         if (firePid !== null && e.pointerId !== firePid) return;
