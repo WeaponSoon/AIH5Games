@@ -670,9 +670,10 @@
      * ============================================================ */
     _playerInputs() {
       const k = this.keys, t = this.touchInput;
+      // yaw increases counter-clockwise (turns left), so positive steer = left / negative = right
       let steer = 0;
-      if (k.KeyA || k.ArrowLeft || t.left) steer -= 1;
-      if (k.KeyD || k.ArrowRight || t.right) steer += 1;
+      if (k.KeyA || k.ArrowLeft || t.left) steer += 1;
+      if (k.KeyD || k.ArrowRight || t.right) steer -= 1;
       const throttle = (k.KeyW || k.ArrowUp || t.accel) ? 1 : 0;
       const brake = (k.KeyS || k.ArrowDown || t.brake) ? 1 : 0;
       const handbrake = !!(k.Space || t.drift);
