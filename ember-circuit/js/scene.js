@@ -97,7 +97,7 @@
     carCarbon: { tex: null,       uvScale: [1, 1], baseColor: [0.024, 0.025, 0.030], metallic: 0.45, roughness: 0.42, emissive: [0, 0, 0], castShadow: true },
     carGlass:  { tex: null,       uvScale: [1, 1], baseColor: [0.016, 0.024, 0.034], metallic: 0.35, roughness: 0.06, emissive: [0, 0, 0], castShadow: false },
     carTire:   { tex: null,       uvScale: [1, 1], baseColor: [0.032, 0.032, 0.035], metallic: 0, roughness: 0.92, emissive: [0, 0, 0], castShadow: true },
-    carRim:    { tex: null,       uvScale: [1, 1], baseColor: [1.55, 1.58, 1.68], metallic: 0.30, roughness: 0.36, emissive: [0, 0, 0], castShadow: true },
+    carRim:    { tex: null,       uvScale: [1, 1], baseColor: [2.55, 2.60, 2.75], metallic: 0.22, roughness: 0.33, emissive: [0, 0, 0], castShadow: true },
     carBarrel: { tex: null,       uvScale: [1, 1], baseColor: [0.030, 0.030, 0.036], metallic: 0.15, roughness: 0.62, emissive: [0, 0, 0], castShadow: true },
     carChrome: { tex: null,       uvScale: [1, 1], baseColor: [0.85, 0.87, 0.92], metallic: 1, roughness: 0.14, emissive: [0, 0, 0], castShadow: true },
     /* livery accent paint (stripes / roof panels / fins) paired with each carPaint */
@@ -107,8 +107,8 @@
     carAccent3: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.032, 0.030, 0.028], metallic: 0.42, roughness: 0.9, emissive: [0, 0, 0], castShadow: true },
     carAccent4: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.92, 0.97, 1.15], metallic: 0.16, roughness: 0.95, emissive: [0, 0, 0], castShadow: true },
     carDark:    { tex: null,      uvScale: [1, 1], baseColor: [0.018, 0.018, 0.021], metallic: 0.1, roughness: 0.72, emissive: [0, 0, 0], castShadow: true },
-    carDisc:    { tex: null,      uvScale: [1, 1], baseColor: [0.36, 0.36, 0.39], metallic: 0.5, roughness: 0.5, emissive: [0, 0, 0], castShadow: true },
-    carCaliper: { tex: null,      uvScale: [1, 1], baseColor: [1.15, 0.42, 0.03], metallic: 0.15, roughness: 0.45, emissive: [0, 0, 0], castShadow: true }
+    carDisc:    { tex: null,      uvScale: [1, 1], baseColor: [0.82, 0.82, 0.88], metallic: 0.35, roughness: 0.5, emissive: [0, 0, 0], castShadow: true },
+    carCaliper: { tex: null,      uvScale: [1, 1], baseColor: [1.75, 0.62, 0.04], metallic: 0.1, roughness: 0.45, emissive: [0, 0, 0], castShadow: true }
   };
 
   /* ================= Track spline ================= */

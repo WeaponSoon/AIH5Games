@@ -31,40 +31,39 @@ def make_wheel(prefix='wheel', R=0.355, W=0.31, spokes=5, twin=True, rim_mat='ri
             (s * hw * 0.89, R * 0.992),
             (s * tw, R),
         ]
-    prof = list(reversed(side(-1)))
-    # tread with two circumferential grooves
-    grooves = [(-tw * 0.34, 0.011), (tw * 0.34, 0.011)]
-    prev = -tw
-    for gx, gw in grooves:
-        prof.append((gx - gw, R))
-        prof.append((gx - gw * 0.55, R - 0.008))
-        prof.append((gx + gw * 0.55, R - 0.008))
-        prof.append((gx + gw, R))
-    prof.append((tw, R))
+    # closed torus-like loop: inner bead (+x) -> +x sidewall -> tread -> -x sidewall -> inner bead (-x) -> liner tube
+    prof = [(bw, rr + 0.004)]
     prof += side(1)
-    # close the inner bead with a liner cylinder hugging the rim barrel (keeps the rim face open)
-    prof.append((bw, rr + 0.004))
+    # tread with two circumferential grooves, from +tw to -tw
+    grooves = [(tw * 0.34, 0.011), (-tw * 0.34, 0.011)]
+    for gx, gw in grooves:
+        prof.append((gx + gw, R))
+        prof.append((gx + gw * 0.55, R - 0.008))
+        prof.append((gx - gw * 0.55, R - 0.008))
+        prof.append((gx - gw, R))
+    prof.append((-tw, R))
+    prof += list(reversed(side(-1)))
     prof.append((-bw, rr + 0.004))
-    tire = lathe_x(prefix + '_tire', prof, 40, 'tire', sharp=50.0)
+    tire = lathe_x(prefix + '_tire', prof, 40, 'tire', sharp=50.0, caps=False)
 
-    # ---- rim barrel: thin shell (outer wall hidden in the tire bead, flared lips, visible inner wall) ----
+    # ---- rim barrel: symmetric thin shell, open on both faces (outer wall hidden in the tire bead) ----
     barrel = [
         (-bw, rr + 0.014), (-bw + 0.012, rr + 0.014), (-bw + 0.045, rr - 0.004),
         (bw - 0.045, rr - 0.004), (bw - 0.012, rr + 0.014), (bw, rr + 0.014),
         (bw, rr - 0.006), (bw - 0.045, rr - 0.026), (-bw + 0.045, rr - 0.026), (-bw, rr - 0.006),
     ]
-    objs_rim = [lathe_x(prefix + '_barrel', barrel, 40, 'barrel', sharp=35.0)]
+    objs_rim = [lathe_x(prefix + '_barrel', barrel, 40, 'barrel', sharp=35.0, caps=False)]
 
     # ---- hub + centre lock ----
-    hub_prof = [(-bw * 0.40, 0.0), (-bw * 0.40, 0.044), (-bw * 0.34, 0.055), (bw * 0.34, 0.055), (bw * 0.40, 0.044), (bw * 0.40, 0.0)]
+    hub_prof = [(-bw * 0.86, 0.0), (-bw * 0.86, 0.044), (-bw * 0.78, 0.055), (bw * 0.78, 0.055), (bw * 0.86, 0.044), (bw * 0.86, 0.0)]
     objs_rim.append(lathe_x(prefix + '_hub', hub_prof, 24, rim_mat, sharp=40.0))
-    nut_prof = [(-bw * 0.56, 0.0), (-bw * 0.56, 0.026), (-bw * 0.47, 0.036), (bw * 0.47, 0.036), (bw * 0.56, 0.026), (bw * 0.56, 0.0)]
+    nut_prof = [(-bw * 1.02, 0.0), (-bw * 1.02, 0.026), (-bw * 0.92, 0.036), (bw * 0.92, 0.036), (bw * 1.02, 0.026), (bw * 1.02, 0.0)]
     nut = lathe_x(prefix + '_nut', nut_prof, 6, 'chrome', sharp=25.0)
 
     # ---- spokes ----
     for s in (-1, 1):
-        xh = s * bw * 0.26      # recessed hub end
-        xr = s * bw * 0.72      # rim end (still slightly recessed -> concave face)
+        xh = s * bw * 0.80      # hub end (shallow dish: the spokes stay visible from shallow / rear angles)
+        xr = s * bw * 1.00      # rim end flush with the lip
         for k in range(spokes):
             a0 = 2 * PI * k / spokes + PI / 2
             r0, r1 = 0.048, rr - 0.012
@@ -137,18 +136,16 @@ def exhaust_tip(x, y, z, r=0.046, length=0.16, direction='z', tip_mat='chrome'):
     return objs
 
 
-def mirror_pod(x, y, z, material='paint', side=1, scale=1.0, carbon='carbon'):
-    """Door mirror: rounded pod on a short stalk.  x = outboard offset (signed)."""
+def mirror_pod(x, y, z, material='paint', side=1, scale=1.0, carbon='carbon', stalk_from=None):
+    """Door mirror: rounded pod on a short stalk.  x = pod centre (signed), stalk_from = body attach x (>=0 abs)."""
     sx = side
     objs = []
-    pod = sphere_ellipsoid('mirror', (x, y, z), (0.115 * scale, 0.075 * scale, 0.052 * scale), material, segs=14, rings=8, rot=(0, 0, -18 * sx))
-    objs.append(pod)
-    # flat glass face on the rear
-    glass = sphere_ellipsoid('mirror_glass', (x, y - 0.028 * scale, z + 0.002), (0.098 * scale, 0.054 * scale, 0.040 * scale), 'glass', segs=14, rings=8, rot=(0, 0, -18 * sx))
-    objs.append(glass)
-    # stalk
-    stalk = box('mirror_stalk', (sx * 0.865, y + 0.012, z - 0.022), (0.10, 0.035, 0.018), carbon, rot=(0, -22 * sx, -12 * sx), bevel=0.005, segs=1)
-    objs.append(stalk)
+    objs.append(sphere_ellipsoid('mirror', (x, y, z), (0.105 * scale, 0.070 * scale, 0.046 * scale), material, segs=16, rings=9, rot=(0, 0, -16 * sx)))
+    objs.append(sphere_ellipsoid('mirror_glass', (x, y - 0.026 * scale, z + 0.002), (0.090 * scale, 0.050 * scale, 0.036 * scale), 'glass', segs=16, rings=9, rot=(0, 0, -16 * sx)))
+    at = abs(x) if stalk_from is None else stalk_from
+    cxm = sx * (at * 0.45 + abs(x) * 0.55)
+    half = abs(x) - at
+    objs.append(box('mirror_stalk', (cxm, y + 0.015, z - 0.030 * scale), (abs(half) + 0.06, 0.042, 0.020), carbon, rot=(0, 14 * sx, -10 * sx), bevel=0.005, segs=1))
     return objs
 
 

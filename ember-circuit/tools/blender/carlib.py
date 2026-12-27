@@ -282,8 +282,9 @@ def mirror_x(pts):
     return [(-x, *rest) for (x, *rest) in pts]
 
 
-def lathe_x(name, profile, segs, material, smooth=True, sharp=40.0):
-    """Revolve a profile [(x, r), ...] around the X axis.  r == 0 collapses to a pole."""
+def lathe_x(name, profile, segs, material, smooth=True, sharp=40.0, caps=True):
+    """Revolve a profile [(x, r), ...] around the X axis.  r == 0 collapses to a pole.
+    caps=False: do not close the far ends of the swept profile (needed for symmetric open wheels)."""
     bm = bmesh.new()
     rings = []
     for (x, r) in profile:
@@ -307,10 +308,11 @@ def lathe_x(name, profile, segs, material, smooth=True, sharp=40.0):
                 bm.faces.new((a[i], a[j], b[0]))
             else:
                 bm.faces.new((a[i], a[j], b[j], b[i]))
-    if len(rings[0]) > 1:
-        bm.faces.new(list(reversed(rings[0])))
-    if len(rings[-1]) > 1:
-        bm.faces.new(rings[-1])
+    if caps:
+        if len(rings[0]) > 1:
+            bm.faces.new(list(reversed(rings[0])))
+        if len(rings[-1]) > 1:
+            bm.faces.new(rings[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     return _finish_mesh(name, bm, material, smooth, sharp)
 

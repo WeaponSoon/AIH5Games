@@ -64,23 +64,28 @@ http://localhost:8080/ember-circuit/index.html
 - 地形：程序化滚沙盆地 + 低矮峡谷天际线（`terrainHeight` 同时供渲染、车辆贴地、相机与 GI 地形高度图使用）
 - 赛道：21 个控制点的闭合 Catmull-Rom 样条采样 504 点（≈629 m），按分位生成沥青带、红白路肩、黑白格起终点线、8 处水洼
 - 场景：起终点龙门架、中段/后段发光龙门、维修区（发光车库门）、看台、8 根赛道灯杆、12 处弯道混凝土路障、油桶/轮胎堆、集装箱、筒仓、无线电塔、货箱、内外圈岩石与远景巨石/天线；共 97 个静态 GI 模型 + 5 辆动态赛车 GI 模型
-- 车辆：3 套 Blender 建模车身（Vanguard LMP / Vesper S / Rampart GT，约 5.8–6.2k 三角面/车）+ 4 套车轮资产（约 1.3–1.6k 三角面/轮）
+- 车辆：3 套 Blender 建模车身（Vanguard LMP / Vesper S / Rampart GT，约 6.7–7.4k 三角面/车）+ 4 套车轮资产（约 1.25–1.54k 三角面/轮）
 
 ## 车辆模型（Blender）
 
-5 辆赛车全部使用 Blender 4.5 程序化建模（`tools/blender/*.py`，`bpy`/`bmesh` 脚本），导出为量化二进制网格并内嵌在 `js/car-models.js`（base64，约 1.8 MB），由 `js/car-assets.js` 解码为 GPU VAO（位置 int16 / 法线 int8 / UV int16 / 索引 uint16，切线在加载时计算，UV 为按主法线轴投影的米制坐标）。
+5 辆赛车全部使用 Blender 4.5 程序化建模（`tools/blender/*.py`，`bpy`/`bmesh` 脚本），导出为量化二进制网格并内嵌在 `js/car-models.js`（base64，约 1.9 MB），由 `js/car-assets.js` 解码为 GPU VAO（位置 int16 / 法线 int8 / UV int16 / 索引 uint16，切线在加载时计算，UV 为按主法线轴投影的米制坐标）。
 
 | 车型 | 说明 | 对应赛车 |
 | --- | --- | --- |
-| **Vanguard LMP**（`gt`） | 勒芒原型 / 超跑：气泡座舱、车顶进气口、鲨鱼鳍、鹅颈大尾翼、前翼子板散热鳃、大前铲 + 侧导流板、中置单出排气 | 玩家「余烬」（橙色 + 象牙白双条纹） |
-| **Vesper S**（`super`） | 中置引擎超跑：溜背引擎盖百叶、低矮尾翼、侧进气口、双出排气、双条纹 | 青锋（青色）、暮紫（紫色） |
-| **Rampart GT**（`muscle`） | 前置引擎 GT 肌肉车：长车头 + 双散热口/引擎盖锁销、大嘴格栅、三竖条尾灯、鸭尾 + 高尾翼、四出排气、C 柱百叶 | 赤焰（红色）、流金（金色 + 黑色条纹） |
+| **Vanguard LMP**（`gt`） | 勒芒原型：低矮宽体 + 窄气泡座舱、车顶进气口、鲨鱼鳍、鹅颈大尾翼、翼子板散热鳃、风刀、大前铲 + 导流板、中置单出排气 | 玩家「余烬」（橙色 + 象牙白双条纹） |
+| **Vesper S**（`super`） | 中置引擎超跑：楔形车身、柳叶形 LED 大灯、引擎盖双散热口、侧进气口、引擎盖百叶、低尾翼、双出排气、双条纹 | 青锋（青色）、暮紫（紫色） |
+| **Rampart GT**（`muscle`） | 前置引擎肌肉 GT：长车头、双矩形大灯、大嘴格栅、门 + 三角后侧窗（B 柱分隔）、三竖条尾灯 + 侧标志灯、鸭尾 + 高尾翼、四出排气 | 赤焰（红色）、流金（金色 + 黑色条纹） |
 
-- 车身建模：按断面放样的封闭壳（15 + 7 点环形截面、48 个纵向站位、PCHIP 型线），Catmull-Clark 细分 1 级 + 肩线折痕权重；布尔圆柱雕出四个轮拱；玻璃 / 条纹 / 车漆直接在放样网格上按列行分材质，细分后边界依然干净。
-- 细节件：轮拱宽体、前铲 + 导流片 + 风刀、侧裙 + 端板、扩散器 + 导流鳍、尾翼（翼型放样 + 端板 + 鹅颈/直立支架）、灯组（大灯、贯穿式/三竖条尾灯、排气口氮气辉光）、后视镜、进气格栅、散热口、百叶窗、排气尾管等。
-- 车轮（4 套共用资产）：带纵向排水槽的轮胎、双片式轮辋（外唇 + 内桶）、Y 型双辐 / 单五辐轮辐、刹车盘、卡钳、中心锁螺母；四轮同款网格，前轮随转向、四轮随车速滚动（按后轮半径换算）。
-- 游戏内材质映射：`paint → carPaint0..4`、`accent → carAccent0..4`、`carbon / glass / chrome / dark / headlight / taillight / nitro → carCarbon …`；车漆使用新增的 `carpaint` 程序化清漆金属材质（细闪片 + 轻微橘皮，低粗糙度下不会触发 SSR 噪点），轮胎/碳纤/轮辋/卡钳为干净的非金属或金属材质；全部车辆部件仍走延迟 G-Buffer、CSM 阴影、SSAO、GI 与体积雾。
-- 动态 GI：每辆车的椭球 SDF 尺寸取自模型配置（长度约 2.3–2.4 m 半长）；氮气尾焰粒子按各车型真实排气口位置发射（原型 1 个、超跑 2 个、肌肉车 4 个）。
+**车身结构（`carshell.py`）**：每辆车由「下车身 + 独立座舱」两段式壳体构成，不再是一体化圆润放样。
+- 下车身（tub）：64 个纵向站位 × 30 点环形截面的解析放样（PCHIP 型线控制半宽、地板、肩线/腰线高度、车顶拱度、翼子板隆起与侧倾），`nd≈8–9` 的高次侧壁让车侧接近垂直、门槛内收，肩线形成清晰折边；无细分，直接以解析曲面采样成网格（约 2.4–2.6k 三角面）。
+- 轮拱：布尔圆柱按「轮胎半径 + 3.2 cm」紧贴切出，外覆薄轮眉唇边；轮距使轮胎外沿与轮眉基本齐平。
+- 独立座舱（greenhouse）：另一段放样壳体，底缘埋入下车身 3 cm，与车身自然交出清晰腰线；截面高次顶面形成平车顶 + 圆滑肩部，`tb` 控制侧窗内倾（tumblehome），风挡/车顶/后窗由绝对高度曲线控制。
+- **贴合面板**（`patch`）：在壳体同一套三角网格上做双线性参数查询（`point_upper/side_z_lower/top_at_x`），在其上生成 2–5 mm 厚的贴合薄片：前/后风挡与侧窗玻璃 + 黑色窗框胶条、腰线饰条、B 柱、双条纹车漆、大灯灯腔与灯带、引擎盖散热口、侧进气口与导流片、翼子板侧鳃等，全部与车身曲面严格贴合、无穿插。
+- 细节件：轮眉唇、前铲 + 端板 + 风刀、侧裙 + 端板、扩散器 + 导流鳍、尾翼（翼型放样 + 端板 + 鹅颈/直立支架）、贯穿式/三竖条尾灯与灯壳、尾唇、排气尾管 + 氮气辉光、后视镜、车顶进气口/鲨鱼鳍、引擎盖百叶等。
+- 车轮（4 套共用资产）：闭合环面轮胎（带两条纵向排水槽，无端盖，双侧通透）、对称双面轮辋（外唇 + 内桶 + 中心轮毂）、双侧 Y 型双辐 / 单五辐轮辐、刹车盘、卡钳、中心锁螺母；左右车轮共用同一网格且两面都可见轮辐，前轮随转向、四轮随车速滚动。
+- 游戏内材质映射：`paint → carPaint0..4`、`accent → carAccent0..4`、`carbon / glass / chrome / dark / headlight / taillight / nitro → carCarbon …`；车漆为 `carpaint` 程序化清漆金属材质（细闪片 + 轻微橘皮，粗糙度避开 SSR 噪点区），轮胎/碳纤/轮辋/卡钳为干净的非金属或金属材质；全部车辆部件仍走延迟 G-Buffer、CSM 阴影、SSAO、GI 与体积雾。
+- 动态 GI：每辆车的椭球 SDF 尺寸取自模型配置（半长 2.27–2.39 m）；氮气尾焰粒子按各车型真实排气口位置发射（原型 1 个、超跑 2 个、肌肉车 4 个）。
+- 规模：每车 6.7–7.4k 三角面，每轮 1.25–1.54k 三角面；`js/car-models.js` 约 1.94 MB。
 
 重新生成资产（需要 Blender 4.x）：
 
@@ -96,6 +101,7 @@ blender -b --factory-startup --python make_previews.py # 可选：Cycles 渲染 
 | --- | --- | --- |
 | ![gt](tools/blender/previews/gt_front34.jpg) | ![super](tools/blender/previews/super_front34.jpg) | ![muscle](tools/blender/previews/muscle_front34.jpg) |
 | ![gt rear](tools/blender/previews/gt_rear34.jpg) | ![super rear](tools/blender/previews/super_rear34.jpg) | ![muscle rear](tools/blender/previews/muscle_rear34.jpg) |
+| ![gt side](tools/blender/previews/gt_side.jpg) | ![super side](tools/blender/previews/super_side.jpg) | ![muscle side](tools/blender/previews/muscle_side.jpg) |
 
 ## 文件结构
 
@@ -121,8 +127,9 @@ ember-circuit/
     ├── game.js           车辆物理、AI、比赛逻辑、相机、粒子、HUD、触屏
     └── main.js           启动入口
 tools/blender/
-    ├── carlib.py         放样壳体 / 折痕 / 布尔 / 倒角 / 旋转体 / 导出打包等建模库
-    ├── common_parts.py   车轮、轮拱宽体、尾翼（翼型放样）、后视镜、Cycles 预览
+    ├── carlib.py         基础建模库：旋转体 / 布尔 / 倒角 / 放样 / 导出打包
+    ├── carshell.py       解析放样壳体（下车身 / 座舱）+ 参数查询 + 贴合面板（玻璃 / 条纹 / 灯组 / 饰条）
+    ├── common_parts.py   车轮、轮眉唇、尾翼（翼型放样）、后视镜、Cycles 预览
     ├── build_gt.py       Vanguard LMP 车型
     ├── build_supercar.py Vesper S 车型
     ├── build_muscle.py   Rampart GT 车型
