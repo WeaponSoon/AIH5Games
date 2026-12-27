@@ -776,14 +776,24 @@
       canvas.addEventListener('pointercancel', lookEnd);
       canvas.addEventListener('lostpointercapture', lookEnd);
 
-      // fire (hold, on foot only)
+      // fire (hold, on foot only) + drag-to-look with the same finger
       const fireBtn = el.btnFire;
       let firePid = null;
+      let fireLastX = 0, fireLastY = 0;
       fireBtn.addEventListener('pointerdown', (e) => {
         if (this.state !== 'playing' || this.rotateBlocked || this.mode !== 'onFoot') return;
         firePid = e.pointerId;
+        fireLastX = e.clientX; fireLastY = e.clientY;
         try { fireBtn.setPointerCapture(e.pointerId); } catch (err) {}
         this.input.fire = true; fireBtn.classList.add('active'); prevent(e);
+      });
+      fireBtn.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== firePid) return;
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        const dx = e.clientX - fireLastX, dy = e.clientY - fireLastY;
+        fireLastX = e.clientX; fireLastY = e.clientY;
+        if (dx !== 0 || dy !== 0) applyTouchLook(dx, dy);
+        e.preventDefault();
       });
       const fireEnd = (e) => {
         if (firePid !== null && e.pointerId !== firePid) return;
