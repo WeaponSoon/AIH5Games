@@ -47,6 +47,18 @@
     return out;
   }
 
+  /* ---------------- GI proxy colours / styles (approximate surface cache albedo) ---------------- */
+  const GI_MAT_INFO = {
+    concrete:  { color: [0.40, 0.38, 0.35], style: 0 },
+    metal:     { color: [0.20, 0.22, 0.25], style: 1 },
+    metalDark: { color: [0.16, 0.18, 0.21], style: 1 },
+    rust:      { color: [0.40, 0.21, 0.10], style: 2 },
+    paintTeal: { color: [0.10, 0.29, 0.31], style: 3 },
+    rock:      { color: [0.28, 0.25, 0.21], style: 4 },
+    tarmac:    { color: [0.23, 0.23, 0.25], style: 1 },
+    water:     { color: [0.05, 0.06, 0.07], style: 1 }
+  };
+
   /* ---------------- Materials ---------------- */
   const MATERIALS = {
     terrain:     { tex: 'ground',     uvScale: [1 / 6.0, 1 / 6.0],   baseColor: [1, 1, 1], metallic: 1, roughness: 1, emissive: [0, 0, 0], castShadow: true },
@@ -132,10 +144,26 @@
 
   function build(gl) {
     const colliders = { obbs: [], cylinders: [] };
+    const giModels = [];
     const builders = {};
     const specials = [];
     const lights = [];
     const rocksList = [];
+
+    const giInfo = (mat) => GI_MAT_INFO[mat] || { color: [0.3, 0.3, 0.3], style: 0 };
+    function addGIBox(cx, cy, cz, w, h, d, yaw, mat) {
+      const info = giInfo(mat);
+      giModels.push({
+        shape: 'box', cx, cy, cz, hx: w / 2, hy: h / 2, hz: d / 2, yaw,
+        color: info.color, style: info.style, emissive: null, emissiveIntensity: 0
+      });
+    }
+    function addGIEmissiveBox(cx, cy, cz, w, h, d, yaw, color, intensity) {
+      giModels.push({
+        shape: 'box', cx, cy, cz, hx: w / 2, hy: h / 2, hz: d / 2, yaw,
+        color: [0, 0, 0], style: 1, emissive: color, emissiveIntensity: intensity
+      });
+    }
 
     const builder = (name) => {
       if (!builders[name]) builders[name] = new Geom.Builder();
@@ -155,10 +183,13 @@
       builder(mat).add(Geom.box(w, h, d), world, { uvScale: opts.uvScale, uvOffset: opts.uvOffset });
       if (opts.collider) {
         const c = worldOf(g, lx, ly, lz);
+        const yawW = g.yaw + (opts.ry || 0);
         colliders.obbs.push({
           type: 'obb', cx: c[0], cy: c[1], cz: c[2],
-          hx: w / 2, hy: h / 2, hz: d / 2, yaw: g.yaw + (opts.ry || 0)
+          hx: w / 2, hy: h / 2, hz: d / 2, yaw: yawW
         });
+        // every collider is also a GI model with its own SDF (box) + surface cache material
+        addGIBox(c[0], c[1], c[2], w, h, d, yawW, mat);
       }
     }
     function addCylLocal(g, mat, lx, ly, lz, rTop, rBot, h, seg = 18, opts = {}) {
@@ -167,7 +198,13 @@
       builder(mat).add(Geom.cylinder(rTop, rBot, h, seg, opts.caps !== false), world, { uvScale: opts.uvScale });
       if (opts.collider) {
         const c = worldOf(g, lx, ly, lz);
-        colliders.cylinders.push({ type: 'circle', cx: c[0], cy: c[1], cz: c[2], r: Math.max(rTop, rBot), hy: h / 2 });
+        const r = Math.max(rTop, rBot);
+        colliders.cylinders.push({ type: 'circle', cx: c[0], cy: c[1], cz: c[2], r, hy: h / 2 });
+        const info = giInfo(mat);
+        giModels.push({
+          shape: 'cylinder', cx: c[0], cy: c[1], cz: c[2], hx: r, hy: h / 2, hz: r, yaw: 0,
+          color: info.color, style: info.style, emissive: null, emissiveIntensity: 0
+        });
       }
     }
     function addSphereLocal(g, mat, lx, ly, lz, r, opts = {}) {
@@ -228,6 +265,9 @@
       addSphereLocal(g, 'emissiveRed', -4.0, 11.13, -2.3, 0.11, { wSeg: 8, hSeg: 6 });
       const doorL = worldOf(g, 0, 2.2, 5.6);
       lights.push({ pos: doorL, color: [1.0, 0.48, 0.18], intensity: 12, radius: 12 });
+      // glowing bunker door as a GI emissive surface (surface cache tile emits warm light into probes)
+      const doorC = worldOf(g, 0, 1.62, 3.88);
+      addGIEmissiveBox(doorC[0], doorC[1], doorC[2], 2.55, 3.05, 0.14, g.yaw, [1.0, 0.44, 0.14], 3.2);
     }
 
     /* ================= C. Watch tower (front-right) ================= */
@@ -253,6 +293,8 @@
       addSphereLocal(g, 'emissiveRed', 1.1, 12.9, -0.8, 0.1, { wSeg: 8, hSeg: 6 });
       const wl = worldOf(g, 0, 8.6, 3.0);
       lights.push({ pos: wl, color: [0.32, 0.85, 1.0], intensity: 7, radius: 11 });
+      const winC = worldOf(g, 0, 8.45, 1.96);
+      addGIEmissiveBox(winC[0], winC[1], winC[2], 2.4, 0.3, 0.1, g.yaw, [0.25, 0.85, 1.0], 2.2);
     }
 
     /* ================= D. Gantry bridge (spans the arena, backlit by sun) ================= */
@@ -323,7 +365,12 @@
         addBoxLocal(g, 'emissiveAmber', lx, 7.1, 0, 0.68, 0.06, 0.3);
         const lp = worldOf(g, lx, 6.95, 0);
         lights.push({ pos: lp, color: [1.0, 0.52, 0.2], intensity: 20, radius: 16 });
+        const lc = worldOf(g, lx, 7.1, 0);
+        addGIEmissiveBox(lc[0], lc[1], lc[2], 0.68, 0.07, 0.3, g.yaw, [1.0, 0.45, 0.12], 5.0);
       }
+      // gantry deck proxy as one GI occluder box (SDF) + surface cache tile
+      const deckC = worldOf(g, 0, 8.37, 0);
+      addGIBox(deckC[0], deckC[1], deckC[2], halfSpan * 2, 1.4, 1.25, g.yaw, 'metalDark');
       // hazard emissive strips on both pedestals
       addBoxLocal(g, 'emissiveAmber', -9.8, 0.78, 0.8, 1.35, 0.06, 0.04);
       addBoxLocal(g, 'emissiveAmber', 9.8, 0.78, 0.8, 1.35, 0.06, 0.04);
@@ -360,6 +407,8 @@
       for (const sx of [-2.75, 3.05]) for (const sz of [-1.2, 1.2]) {
         addBoxLocal(g, 'metalDark', sx, 1.3, sz, 0.14, 2.62, 0.14);
       }
+      const stC = worldOf(g, 0.15, 1.3, 0);
+      addGIBox(stC[0], stC[1], stC[2], 5.8, 2.6, 2.45, g.yaw, 'paintTeal');
     }
     container(15.2, -19.0, -0.42, 'paintTeal');
     // small emissive marker light on a container
@@ -506,6 +555,7 @@
       staticBatches,
       specials,
       colliders,
+      giModels,
       lights,
       spawnPoints,
       arenaRadius: 25.5,

@@ -85,12 +85,19 @@ http://localhost:8080/ember-outpost/index.html
    - 独立武器投影与深度清除，避免贴墙穿模；武器同样受 PBR、CSM 阴影、点光源与天空环境光影响。
    - 加法公告板枪口焰、粒子/曳光/等离子弹（深度测试，受场景遮挡）。
    - 亮部提取 + 双尺度高斯辉光、ACES 色调映射、电影调色、暗角、颗粒、FXAA。
+9. **动态漫反射 GI（类 Lumen / IFG 思路，`js/shaders-gi.js` + `renderer.js`）**
+   - **世界空间辐照度探针**：以相机为中心布置 4×3×4 = 48 个世界锚定探针（间距 4.5 / 3.5 / 4.5 m），存储在 `9 × 48` RGBA16F 纹理（SH9 漫反射系数，已烘焙余弦卷积）。相机移动时保留重叠的世界探针（同一世界坐标复用 slot 与 SH 数据），仅新增/移出格子的探针变脏；每帧最多更新「流畅 1 / 均衡 2 / 极致 3」个探针（就近优先），约 2.8 s 轮换刷新旧探针以响应动态光照。光照阶段在片元位置做 8 探针三线性插值 + SH9 求值，仅作用于漫反射环境光（Specular/SSR 不读取 GI），探针未就绪时平滑回退到天空 LUT。
+   - **每个模型一个距离场**：碰撞体与主要遮挡物（掩体、塔楼、集装箱、廊桥、筒仓、路障、油桶、岩石、发光灯板等，共 44 个静态模型）+ 每架无人机（椭球 SDF）都带独立 SDF 与 surface cache 材质；地形由 128² 高度图提供 SDF 代理。
+   - **全局距离场（GDF）**：64×32×64 的 RG16F 3D 纹理（R=最近模型 SDF 距离，G=最近 surface cache tile id+1），覆盖 72×32×72 m。模型进入相机 30 m 范围并处于 GDF 内时分配 surface cache tile 并加入 GDF；物体移动（无人机每帧位移）触发重新构建；销毁或离开范围立即从 GDF 模型列表移除并释放 tile。动态变化时重建 GDF（流畅档限每 2 帧一次）。描摹时以 3D 纹理做球面步进加速，命中处 `texelFetch` G 通道直接得到 surface cache tile。
+   - **Surface Cache**：256×256 RGBA16F 图集（8×8 个 32×32 tile，tile 0 永久保留给地形）。模型进入范围时由 GPU 烘焙程序化 albedo tile（金属拼缝、锈蚀、褪色漆面、沙地等风格）或纯自发光 tile（廊桥吊灯、掩体门灯、塔楼窗灯，存储 HDR 辐射度）；离开范围/销毁时回收 tile 复用于新模型。
+   - **软件光追**：每探针 128 条 Fibonacci 球面方向射线，在 GDF 中步进（约 56 步，命中阈值 0.14 m）；命中后按表面法线做平面投影采样 surface cache，结合 CSM 日光阴影与天空 LUT 计算命中点反射辐射度，全部命中后投影为 SH9。未命中则采样天空 LUT。
+   - **调试**：`Game.giStrength`（0 关闭 GI 对比）、`Quality.giProbes / giGdfInterval`、`Renderer.gi.stats`（activeModels / probesValid / probesUpdated / gdfBuilds / gdfDirtyEvents）。
 
 ## 程序化资产
 
 - `js/geometry.js`：盒子、圆柱、球体、细分二十面体噪声岩石、网格构建器与 VAO 上传。
 - `js/textures.js`：9 套可平铺 256² PBR 材质（混凝土、金属面板、锈蚀、褪色漆面、泥地、沥青、岩石、枪钢、聚合物），含法线贴图与粗糙度/金属度遮罩。
-- `js/scene.js`：非网格对齐的手工场景——起伏地形与峡谷天际线、停机坪与水洼、掩体、瞭望塔、集装箱、筒仓、跨场桁架廊桥、路障、油桶、天线桅杆与散落巨石；同时输出 OBB/圆柱碰撞体、出生点与场景灯。
+- `js/scene.js`：非网格对齐的手工场景——起伏地形与峡谷天际线、停机坪与水洼、掩体、瞭望塔、集装箱、筒仓、跨场桁架廊桥、路障、油桶、天线桅杆与散落巨石；同时输出 OBB/圆柱碰撞体、GI 模型（SDF 形状 + surface cache 颜色/发光）、出生点与场景灯。
 - `js/audio.js`：WebAudio 实时合成的枪声、命中、爆炸、换弹、脚步、环境风声等。
 
 ## 文件结构
@@ -108,7 +115,8 @@ ember-outpost/
     ├── shaders-common.js 大气模型、PBR BRDF、CSM 采样
     ├── shaders-deferred.js 天空 LUT、阴影、G-Buffer、光照、SSR、体积雾、合成
     ├── shaders-forward.js  武器、粒子、曳光、枪口焰、辉光、色调映射、FXAA
-    ├── scene.js          场景、材质、碰撞体、灯光
+    ├── shaders-gi.js     动态 GI：GDF 构建、Surface Cache 烘焙、SDF 探针光追、SH9 投影
+    ├── scene.js          场景、材质、碰撞体、GI 模型、灯光
     ├── audio.js          合成音效
     ├── renderer.js       渲染管线与资源管理
     ├── game.js           玩家、武器、敌人、波次、粒子、HUD

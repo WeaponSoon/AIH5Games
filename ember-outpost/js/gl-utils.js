@@ -66,6 +66,7 @@
       return this;
     }
     v3v(name, arr) { const l = this.loc(name); if (l) this.gl.uniform3fv(l, arr); return this; }
+    v4v(name, arr) { const l = this.loc(name); if (l) this.gl.uniform4fv(l, arr); return this; }
     fv(name, arr) { const l = this.loc(name); if (l) this.gl.uniform1fv(l, arr); return this; }
     iv(name, arr) { const l = this.loc(name); if (l) this.gl.uniform1iv(l, arr); return this; }
     m3(name, mat) { const l = this.loc(name); if (l) this.gl.uniformMatrix3fv(l, false, mat); return this; }

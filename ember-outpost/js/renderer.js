@@ -7,6 +7,21 @@
   const SKY_W = 512, SKY_H = 256;
   const CASCADE_SPLIT = [9.3, 20.6, 44.2, 140.0];
 
+  /* ---------------- Dynamic diffuse GI (SDF software ray tracing + world-space SH probes) ---------------- */
+  const GI_MAX_MODELS = 64;
+  const GI_MAX_PROBES = 48;
+  const GI_RAYS = 128;
+  const GI_GDF_W = 64, GI_GDF_H = 32, GI_GDF_D = 64;
+  const GI_GDF_MIN = [-36, -2, -36];
+  const GI_GDF_SIZE = [72, 32, 72];
+  const GI_ATLAS_SIZE = 256, GI_TILE = 32;
+  const GI_GRID_X = 4, GI_GRID_Y = 3, GI_GRID_Z = 4;
+  const GI_SPACING = [4.5, 3.5, 4.5];
+  const GI_PROBE_Y0 = 1.3;
+  const GI_RANGE = 30.0;
+  const GI_MAX_DIST = 26.0;
+  const GI_AMBIENT = [0.72, 0.72, 0.78];
+
   /* 16 hemisphere samples (tangent-space, denser near the origin) for SSAO */
   function buildAOKernel() {
     let s = 0x9e3779b9 >>> 0;
@@ -62,6 +77,10 @@
         gbuffer: new GL.Program(gl, S.gbuffer.vs, S.gbuffer.fs, 'gbuffer'),
         ao: new GL.Program(gl, S.ao.vs, S.ao.fs, 'ao'),
         aoBlur: new GL.Program(gl, S.aoBlur.vs, S.aoBlur.fs, 'aoBlur'),
+        giGDF: new GL.Program(gl, S.giGDF.vs, S.giGDF.fs, 'giGDF'),
+        giCache: new GL.Program(gl, S.giCacheBake.vs, S.giCacheBake.fs, 'giCacheBake'),
+        giTrace: new GL.Program(gl, S.giTrace.vs, S.giTrace.fs, 'giTrace'),
+        giProbeSH: new GL.Program(gl, S.giProbeSH.vs, S.giProbeSH.fs, 'giProbeSH'),
         lighting: new GL.Program(gl, S.lighting.vs, S.lighting.fs, 'lighting'),
         ssr: new GL.Program(gl, S.ssr.vs, S.ssr.fs, 'ssr'),
         fog: new GL.Program(gl, S.fog.vs, S.fog.fs, 'fog'),
@@ -90,6 +109,9 @@
 
       // sky LUT
       this._buildSkyLUT();
+
+      // dynamic diffuse GI resources (global SDF, surface cache, SH probes)
+      this._initGI();
 
       // shadow maps
       this.shadowFBOs = [];
@@ -180,6 +202,413 @@
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.deleteFramebuffer(fbo);
       this.skyLUT = tex;
+    }
+
+    /* ============================================================
+     * Dynamic diffuse GI: per-model SDFs -> global distance field,
+     * surface cache tiles, world-space SH probes (budgeted software RT)
+     * ============================================================ */
+    _initGI() {
+      const gl = this.gl;
+
+      // --- terrain heightfield proxy (128x128 R16F over [-64, 64]^2) ---
+      const hs = 128;
+      const hdata = new Float32Array(hs * hs);
+      for (let y = 0; y < hs; y++) {
+        const wz = -64 + ((y + 0.5) / hs) * 128;
+        for (let x = 0; x < hs; x++) {
+          const wx = -64 + ((x + 0.5) / hs) * 128;
+          hdata[y * hs + x] = this.scene.terrainHeight(wx, wz);
+        }
+      }
+      const th = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, th);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16F, hs, hs);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, hs, hs, gl.RED, gl.FLOAT, hdata);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.giTerrainH = th;
+
+      // --- global distance field 3D texture (RG16F: distance, surface-cache tile id + 1) ---
+      const gdf = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_3D, gdf);
+      gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RG16F, GI_GDF_W, GI_GDF_H, GI_GDF_D);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+      this.giGDF = gdf;
+      this.giGDFFBO = gl.createFramebuffer();
+
+      // --- surface cache atlas (8x8 tiles of 32x32, RGBA16F) ---
+      this.giCacheAtlas = GL.createTexture(gl, GI_ATLAS_SIZE, GI_ATLAS_SIZE, {
+        internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, filter: gl.LINEAR
+      });
+      this.giCacheFBO = GL.createFBO(gl, [this.giCacheAtlas], null);
+
+      // --- probe SH texture: 9 SH coefficients x 48 probe slots ---
+      this.giProbeSH = GL.createTexture(gl, 9, GI_MAX_PROBES, {
+        internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, filter: gl.NEAREST
+      });
+      this.giProbeSHFBO = GL.createFBO(gl, [this.giProbeSH], null);
+
+      // --- per-probe traced ray radiance (128 x 1) ---
+      this.giRayRad = GL.createTexture(gl, GI_RAYS, 1, {
+        internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, filter: gl.NEAREST
+      });
+      this.giRayFBO = GL.createFBO(gl, [this.giRayRad], null);
+
+      const gi = {
+        enabled: true, strength: 1.0,
+        models: [], freeTiles: [], tiles: new Array(64).fill(null),
+        probes: new Array(GI_MAX_PROBES).fill(null), probeMap: new Map(),
+        freeSlots: [], valid: new Float32Array(GI_MAX_PROBES), grid: new Float32Array(GI_MAX_PROBES),
+        dirty: new Set(), origin: [0, 0, 0], spacing: GI_SPACING.slice(),
+        gdfDirty: true, lastGdfBuild: -999, gdfBuilds: 0,
+        stats: { activeModels: 0, probesValid: 0, probesUpdated: 0, gdfBuilds: 0, gdfDirtyEvents: 0 }
+      };
+      for (let i = GI_MAX_PROBES - 1; i >= 0; i--) gi.freeSlots.push(i);
+      for (let t = 63; t >= 1; t--) gi.freeTiles.push(t);
+      this.gi = gi;
+
+      // register static GI models (one SDF per model + surface cache material)
+      for (const def of this.scene.giModels) {
+        const shape = def.shape === 'cylinder' ? 1 : def.shape === 'ellipsoid' ? 2 : 0;
+        gi.models.push({
+          dynamic: false, shape,
+          center: [def.cx, def.cy, def.cz], half: [def.hx, def.hy, def.hz],
+          cosYaw: Math.cos(def.yaw || 0), sinYaw: Math.sin(def.yaw || 0),
+          color: def.color.slice(), style: def.style || 0,
+          emissive: def.emissive ? def.emissive.slice() : null,
+          emissiveIntensity: def.emissiveIntensity || 0,
+          active: false, cacheTile: -1
+        });
+      }
+
+      // tile 0 is permanently reserved for the terrain surface cache
+      this._giBakeTile(0, { color: [0.34, 0.29, 0.20], style: 5, emissive: null, emissiveIntensity: 0 });
+      gi.tiles[0] = { terrain: true };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      console.log('[gi] GI models registered:', gi.models.length, 'probes:', GI_MAX_PROBES, 'gdf:', GI_GDF_W + 'x' + GI_GDF_H + 'x' + GI_GDF_D);
+    }
+
+    _giBakeTile(tile, model) {
+      const gl = this.gl;
+      const tx = tile % 8, ty = Math.floor(tile / 8);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.giCacheFBO);
+      gl.viewport(tx * GI_TILE, ty * GI_TILE, GI_TILE, GI_TILE);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.depthMask(false);
+      const p = this.prog.giCache.use();
+      p.v2('uTileOrigin', tx * GI_TILE, ty * GI_TILE);
+      if (model.emissive) {
+        p.v3('uBaseColor', [0, 0, 0]); p.f('uStyle', 1);
+        p.v3('uEmissiveColor', model.emissive); p.f('uEmissiveIntensity', model.emissiveIntensity || 1); p.f('uHasEmissive', 1);
+      } else {
+        p.v3('uBaseColor', model.color); p.f('uStyle', model.style || 0);
+        p.v3('uEmissiveColor', [0, 0, 0]); p.f('uEmissiveIntensity', 0); p.f('uHasEmissive', 0);
+      }
+      gl.bindVertexArray(this.emptyVAO);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    _giAllocTile(model) {
+      const gi = this.gi;
+      const tile = gi.freeTiles.pop();
+      if (tile === undefined) return -1;
+      gi.tiles[tile] = model;
+      model.cacheTile = tile;
+      this._giBakeTile(tile, model);
+      return tile;
+    }
+
+    _giFreeTile(model) {
+      const gi = this.gi;
+      const t = model.cacheTile;
+      if (t >= 1) { gi.freeTiles.push(t); gi.tiles[t] = null; }
+      model.cacheTile = -1;
+    }
+
+    _giMarkProbesDirtyNear(pos, radius) {
+      const gi = this.gi;
+      const r2 = radius * radius;
+      for (let s = 0; s < GI_MAX_PROBES; s++) {
+        const pr = gi.probes[s];
+        if (!pr) continue;
+        const dx = pr.world[0] - pos[0], dy = pr.world[1] - pos[1], dz = pr.world[2] - pos[2];
+        if (dx * dx + dy * dy + dz * dz <= r2) {
+          pr.dirty = true;
+          gi.dirty.add(s);
+        }
+      }
+    }
+
+    /* ----- dynamic model API (moving / spawned / destroyed objects) ----- */
+    giRegisterDynamic(desc) {
+      const gi = this.gi;
+      const shape = desc.shape === 'ellipsoid' ? 2 : desc.shape === 'box' ? 0 : 1;
+      const m = {
+        dynamic: true, shape,
+        center: desc.center.slice(0, 3), half: (desc.half || [0.8, 0.8, 0.8]).slice(),
+        cosYaw: 1, sinYaw: 0,
+        color: (desc.color || [0.3, 0.32, 0.38]).slice(), style: desc.style || 1,
+        emissive: desc.emissive ? desc.emissive.slice() : null, emissiveIntensity: desc.emissiveIntensity || 0,
+        active: false, cacheTile: -1
+      };
+      gi.models.push(m);
+      gi.gdfDirty = true;
+      gi.stats.gdfDirtyEvents++;
+      return m;
+    }
+
+    giMoveDynamic(m, pos) {
+      if (!m || m.removed) return;
+      const dx = pos[0] - m.center[0], dy = pos[1] - m.center[1], dz = pos[2] - m.center[2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > 0.0016) {
+        m.center[0] = pos[0]; m.center[1] = pos[1]; m.center[2] = pos[2];
+        this.gi.gdfDirty = true;
+        this.gi.stats.gdfDirtyEvents++;
+        m._moved = (m._moved || 0) + Math.sqrt(d2);
+        if (m._moved > 0.9) {
+          this._giMarkProbesDirtyNear(m.center, 8.0);
+          m._moved = 0;
+        }
+      }
+    }
+
+    giRemoveDynamic(m) {
+      if (!m || m.removed) return;
+      m.removed = true;
+      const gi = this.gi;
+      const i = gi.models.indexOf(m);
+      if (i >= 0) gi.models.splice(i, 1);
+      if (m.cacheTile >= 0) this._giFreeTile(m);
+      gi.gdfDirty = true;
+      gi.stats.gdfDirtyEvents++;
+      this._giMarkProbesDirtyNear(m.center, 8.0);
+    }
+
+    _giUpdateProbeLattice(camPos) {
+      const gi = this.gi;
+      const SX = GI_SPACING[0], SY = GI_SPACING[1], SZ = GI_SPACING[2];
+      const baseIx = Math.floor(camPos[0] / SX);
+      const baseIz = Math.floor(camPos[2] / SZ);
+      const baseIy = Math.floor((camPos[1] - GI_PROBE_Y0) / SY);
+      const origin = [(baseIx - 1) * SX, GI_PROBE_Y0 + baseIy * SY, (baseIz - 1) * SZ];
+      const keys = new Array(GI_MAX_PROBES);
+      const desired = new Set();
+      for (let iz = 0; iz < GI_GRID_Z; iz++) {
+        for (let iy = 0; iy < GI_GRID_Y; iy++) {
+          for (let ix = 0; ix < GI_GRID_X; ix++) {
+            const cell = ix + GI_GRID_X * (iy + GI_GRID_Y * iz);
+            const k = (baseIx - 1 + ix) + ',' + (baseIy + iy) + ',' + (baseIz - 1 + iz);
+            keys[cell] = k;
+            desired.add(k);
+          }
+        }
+      }
+      // release probe slots that are no longer part of the lattice around the view
+      for (let s = 0; s < GI_MAX_PROBES; s++) {
+        const pr = gi.probes[s];
+        if (pr && !desired.has(pr.key)) {
+          gi.probeMap.delete(pr.key);
+          gi.probes[s] = null;
+          gi.valid[s] = 0;
+          gi.dirty.delete(s);
+          gi.freeSlots.push(s);
+        }
+      }
+      // keep overlapping world-space probes in their slots; create world-anchored probes for new cells
+      for (let iz = 0; iz < GI_GRID_Z; iz++) {
+        for (let iy = 0; iy < GI_GRID_Y; iy++) {
+          for (let ix = 0; ix < GI_GRID_X; ix++) {
+            const cell = ix + GI_GRID_X * (iy + GI_GRID_Y * iz);
+            const key = keys[cell];
+            let slot = gi.probeMap.get(key);
+            if (slot === undefined) {
+              slot = gi.freeSlots.pop();
+              if (slot === undefined) { gi.grid[cell] = -1; continue; }
+              const cx = baseIx - 1 + ix, cy = baseIy + iy, cz = baseIz - 1 + iz;
+              gi.probes[slot] = {
+                key, world: [cx * SX, GI_PROBE_Y0 + cy * SY, cz * SZ],
+                valid: false, dirty: true, lastUpdate: -999
+              };
+              gi.probeMap.set(key, slot);
+              gi.valid[slot] = 0;
+              gi.dirty.add(slot);
+            }
+            gi.grid[cell] = slot;
+          }
+        }
+      }
+      gi.origin = origin;
+      gi.spacing = [SX, SY, SZ];
+    }
+
+    _giRebuildGDF() {
+      const gl = this.gl;
+      const gi = this.gi;
+      const A = new Float32Array(GI_MAX_MODELS * 4);
+      const B = new Float32Array(GI_MAX_MODELS * 4);
+      const C = new Float32Array(GI_MAX_MODELS * 4);
+      let count = 0;
+      for (const m of gi.models) {
+        if (!m.active || m.cacheTile < 0) continue;
+        if (count >= GI_MAX_MODELS) break;
+        const o = count * 4;
+        A[o] = m.center[0]; A[o + 1] = m.center[1]; A[o + 2] = m.center[2]; A[o + 3] = m.shape;
+        if (m.shape === 1) {
+          B[o] = m.half[0]; B[o + 1] = m.half[1]; B[o + 2] = 0; B[o + 3] = 1;
+          C[o] = 0; C[o + 1] = m.cacheTile + 1; C[o + 2] = 0; C[o + 3] = 0;
+        } else {
+          B[o] = m.half[0]; B[o + 1] = m.half[1]; B[o + 2] = m.half[2]; B[o + 3] = m.cosYaw;
+          C[o] = m.sinYaw; C[o + 1] = m.cacheTile + 1; C[o + 2] = 0; C[o + 3] = 0;
+        }
+        count++;
+      }
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.depthMask(false);
+      const p = this.prog.giGDF.use();
+      p.bindTexAt(0, 'uTerrainH', this.giTerrainH);
+      p.i('uModelCount', count);
+      p.v4v('uModelA[0]', A);
+      p.v4v('uModelB[0]', B);
+      p.v4v('uModelC[0]', C);
+      p.v3('uGDFMin', GI_GDF_MIN);
+      p.v3('uGDFSize', GI_GDF_SIZE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.giGDFFBO);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      gl.bindVertexArray(this.emptyVAO);
+      for (let s = 0; s < GI_GDF_D; s++) {
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.giGDF, 0, s);
+        gl.viewport(0, 0, GI_GDF_W, GI_GDF_H);
+        p.f('uSlice', s);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gi.gdfBuilds++;
+      gi.stats.gdfBuilds = gi.gdfBuilds;
+      gi.stats.activeModels = count;
+    }
+
+    _giTraceProbe(slot, time) {
+      const gl = this.gl;
+      const gi = this.gi;
+      const pr = gi.probes[slot];
+      if (!pr) return;
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.depthMask(false);
+      // 1) software ray trace 128 directions through the global SDF against surface cache tiles
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.giRayFBO);
+      gl.viewport(0, 0, GI_RAYS, 1);
+      const tP = this.prog.giTrace.use();
+      tP.bindTexAt(0, 'uGDF', this.giGDF, gl.TEXTURE_3D);
+      tP.bindTexAt(1, 'uSkyLUT', this.skyLUT);
+      tP.bindTexAt(2, 'uCacheAtlas', this.giCacheAtlas);
+      tP.v3('uProbePos', pr.world);
+      tP.v3('uGDFMin', GI_GDF_MIN);
+      tP.v3('uGDFSize', GI_GDF_SIZE);
+      tP.v3('uAmbientColor', GI_AMBIENT);
+      tP.v3('uSunColor', this.scene.sunColor);
+      tP.i('uRayCount', GI_RAYS);
+      tP.f('uGIMaxDist', GI_MAX_DIST);
+      this._setShadowUniforms(tP);
+      this._fullscreen();
+      // 2) project the ray radiance into 9 SH coefficients, writing row `slot`
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.giProbeSHFBO);
+      gl.viewport(0, slot, 9, 1);
+      const sP = this.prog.giProbeSH.use();
+      sP.bindTexAt(0, 'uRayRad', this.giRayRad);
+      sP.i('uRayCount', GI_RAYS);
+      this._fullscreen();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      pr.valid = true;
+      pr.dirty = false;
+      pr.lastUpdate = time;
+      gi.valid[slot] = 1;
+      gi.stats.probesUpdated++;
+    }
+
+    _updateGI(frame, camera) {
+      const gi = this.gi;
+      if (!gi.enabled) return;
+      const time = frame.time !== undefined ? frame.time : this.time;
+      const budget = Math.max(0, Math.min(24, frame.giProbeBudget !== undefined ? frame.giProbeBudget : 2));
+      const gdfInterval = Math.max(1, frame.giGdfInterval || 1);
+      const camPos = camera.pos;
+
+      // 1) membership: models within camera range are added to the global SDF + surface cache
+      let membershipChanged = false;
+      for (const m of gi.models) {
+        const dx = m.center[0] - camPos[0], dy = m.center[1] - camPos[1], dz = m.center[2] - camPos[2];
+        const dist = Math.hypot(dx, dy, dz);
+        const boundR = Math.min(8, Math.hypot(m.half[0], m.half[1], m.half[2]));
+        const inBounds = m.center[0] > -36 && m.center[0] < 36 && m.center[2] > -36 && m.center[2] < 36 &&
+                         m.center[1] > -2 && m.center[1] < 30;
+        const active = (dist - boundR) <= GI_RANGE && inBounds;
+        if (active !== m.active) {
+          if (active) {
+            m.active = true;
+            if (m.cacheTile < 0 && this._giAllocTile(m) < 0) { m.active = false; continue; }
+            membershipChanged = true;
+            this._giMarkProbesDirtyNear(m.center, 8.5);
+          } else {
+            m.active = false;
+            membershipChanged = true;
+            this._giFreeTile(m);
+            this._giMarkProbesDirtyNear(m.center, 8.5);
+          }
+        }
+      }
+      if (membershipChanged) { gi.gdfDirty = true; gi.stats.gdfDirtyEvents++; }
+
+      // 2) rebuild the global SDF when static membership changed or a dynamic model moved
+      if (gi.gdfDirty && (this.frameIndex - gi.lastGdfBuild) >= gdfInterval) {
+        this._giRebuildGDF();
+        gi.gdfDirty = false;
+        gi.lastGdfBuild = this.frameIndex;
+      }
+
+      // 3) world-space probe lattice around the view (retains overlapping probes while moving)
+      this._giUpdateProbeLattice(camPos);
+
+      // 4) keep dynamic lighting reasonably fresh: retire very old probes back into the queue
+      const refreshAge = 2.8;
+      for (let s = 0; s < GI_MAX_PROBES; s++) {
+        const pr = gi.probes[s];
+        if (pr && pr.valid && !pr.dirty && pr.lastUpdate >= 0 && time - pr.lastUpdate > refreshAge) {
+          pr.dirty = true;
+          gi.dirty.add(s);
+        }
+      }
+
+      // 5) budgeted probe update: nearest dirty probes first
+      if (budget > 0 && gi.dirty.size > 0) {
+        const list = [];
+        for (const s of Array.from(gi.dirty)) {
+          const pr = gi.probes[s];
+          if (pr && pr.dirty) {
+            const dx = pr.world[0] - camPos[0], dy = pr.world[1] - camPos[1], dz = pr.world[2] - camPos[2];
+            list.push([s, dx * dx + dy * dy + dz * dz]);
+          } else {
+            gi.dirty.delete(s);
+          }
+        }
+        list.sort((a, b) => a[1] - b[1]);
+        const n = Math.min(budget, list.length);
+        for (let i = 0; i < n; i++) {
+          const s = list[i][0];
+          this._giTraceProbe(s, time);
+          gi.dirty.delete(s);
+        }
+      }
+      let validCount = 0, activeCount = 0;
+      for (let s = 0; s < GI_MAX_PROBES; s++) if (gi.probes[s] && gi.probes[s].valid) validCount++;
+      for (const m of gi.models) if (m.active) activeCount++;
+      gi.stats.probesValid = validCount;
+      gi.stats.activeModels = activeCount;
     }
 
     _track(resource, type) {
@@ -465,6 +894,9 @@
         }
       }
 
+      /* ---------- 1.5 Dynamic diffuse GI: GDF / surface cache / budgeted SH probes ---------- */
+      this._updateGI(frame, camera);
+
       /* ---------- 2. G-buffer ---------- */
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.gbufFBO);
       gl.viewport(0, 0, w, h);
@@ -554,6 +986,13 @@
       lP.f('uSunDiscIntensity', 14.0);
       this._setShadowUniforms(lP);
       this._setLightUniforms(lP);
+      // diffuse GI probes
+      lP.bindTexAt(10, 'uProbeSH', this.giProbeSH);
+      lP.fv('uProbeValid[0]', this.gi.valid);
+      lP.fv('uProbeGrid[0]', this.gi.grid);
+      lP.v3('uGIOrigin', this.gi.origin);
+      lP.v3('uGISpacing', this.gi.spacing);
+      lP.f('uGIStrength', (frame.giStrength !== undefined ? frame.giStrength : this.gi.strength) * (this.gi.enabled ? 1 : 0));
       this._fullscreen();
 
       /* ---------- 4. SSR + environment specular ---------- */

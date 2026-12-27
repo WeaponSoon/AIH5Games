@@ -204,6 +204,12 @@ uniform sampler2D uGDepth;
 uniform sampler2D uSkyLUT;
 uniform sampler2D uAOTex;
 uniform vec2 uAOSize;
+uniform sampler2D uProbeSH;      // 9 x 48 RGBA16F: SH9 diffuse probe coefficients per world-space probe slot
+uniform float uProbeValid[48];
+uniform float uProbeGrid[48];    // 4x3x4 grid cell -> probe slot index
+uniform vec3 uGIOrigin;
+uniform vec3 uGISpacing;
+uniform float uGIStrength;
 uniform mat4 uInvViewProj;
 uniform vec3 uCamPos;
 uniform vec3 uSunColor;
@@ -214,6 +220,59 @@ uniform vec3 uLightPos[16];
 uniform vec3 uLightColor[16];
 uniform float uLightRadius[16];
 out vec4 oColor;
+
+// Trilinear interpolation of the world-space diffuse probe grid (SH9). GI is used for diffuse only.
+vec4 sampleProbeField(vec3 P, vec3 N) {
+  vec3 g = (P - uGIOrigin) / uGISpacing;
+  vec3 gc = clamp(g, vec3(0.0), vec3(3.0, 2.0, 3.0));
+  vec3 base = min(floor(gc), vec3(2.0, 1.0, 2.0));
+  vec3 f = clamp(gc - base, 0.0, 1.0);
+  vec3 over = max(max(-g, g - vec3(3.0, 2.0, 3.0)), vec3(0.0));
+  float edgeFade = 1.0 - smoothstep(0.6, 2.2, max(over.x, max(over.y, over.z)));
+
+  float x = N.x, y = N.y, z = N.z;
+  float y0 = 0.282095;
+  float y1 = 0.488603 * y;
+  float y2 = 0.488603 * z;
+  float y3 = 0.488603 * x;
+  float y4 = 1.092548 * x * y;
+  float y5 = 1.092548 * y * z;
+  float y6 = 0.315392 * (3.0 * z * z - 1.0);
+  float y7 = 1.092548 * x * z;
+  float y8 = 0.546274 * (x * x - y * y);
+
+  vec3 sum = vec3(0.0);
+  float wsum = 0.0;
+  for (int dz = 0; dz < 2; dz++) {
+    for (int dy = 0; dy < 2; dy++) {
+      for (int dx = 0; dx < 2; dx++) {
+        ivec3 ip = ivec3(base) + ivec3(dx, dy, dz);
+        int gridIdx = ip.x + 4 * (ip.y + 3 * ip.z);
+        int slot = int(uProbeGrid[gridIdx] + 0.5);
+        float valid = slot >= 0 ? uProbeValid[slot] : 0.0;
+        float wx = dx == 0 ? 1.0 - f.x : f.x;
+        float wy = dy == 0 ? 1.0 - f.y : f.y;
+        float wz = dz == 0 ? 1.0 - f.z : f.z;
+        float w = wx * wy * wz * valid;
+        if (w > 1e-4) {
+          vec3 sh = y0 * texelFetch(uProbeSH, ivec2(0, slot), 0).rgb
+                  + y1 * texelFetch(uProbeSH, ivec2(1, slot), 0).rgb
+                  + y2 * texelFetch(uProbeSH, ivec2(2, slot), 0).rgb
+                  + y3 * texelFetch(uProbeSH, ivec2(3, slot), 0).rgb
+                  + y4 * texelFetch(uProbeSH, ivec2(4, slot), 0).rgb
+                  + y5 * texelFetch(uProbeSH, ivec2(5, slot), 0).rgb
+                  + y6 * texelFetch(uProbeSH, ivec2(6, slot), 0).rgb
+                  + y7 * texelFetch(uProbeSH, ivec2(7, slot), 0).rgb
+                  + y8 * texelFetch(uProbeSH, ivec2(8, slot), 0).rgb;
+          sum += max(sh, vec3(0.0)) * w;
+          wsum += w;
+        }
+      }
+    }
+  }
+  if (wsum < 1e-4) return vec4(0.0, 0.0, 0.0, 0.0);
+  return vec4(min(sum / wsum, vec3(8.0)), clamp(wsum * edgeFade, 0.0, 1.0));
+}
 
 // depth-aware upsample of the half-res blurred AO buffer (keeps silhouettes clean)
 float sampleAO(vec2 uv, float depth) {
@@ -286,10 +345,13 @@ void main() {
     color += directLightBRDF(N, V, L, albedo, metal, rough) * uLightColor[i] * att * pointAO;
   }
 
-  // ambient diffuse from pre-integrated sky (blurred LUT), occluded by SSAO
+  // diffuse ambient: world-space GI probes (SDF ray traced SH9) with sky-LUT fallback where probes are not ready
   vec3 ambDir = normalize(N + vec3(0.0, 0.35, 0.0));
   vec3 skyAmb = textureLod(uSkyLUT, dirToSkyUV(ambDir), 7.0).rgb;
-  color += albedo * (1.0 - metal) * skyAmb * uAmbientColor * ao;
+  vec4 gi = sampleProbeField(worldPos, N);
+  vec3 skyFallback = skyAmb * uAmbientColor;
+  vec3 ambLight = mix(skyFallback, gi.rgb * uGIStrength, gi.a);
+  color += albedo * (1.0 - metal) * ambLight * ao;
 
   color += gE.rgb;
   oColor = vec4(color, 1.0);

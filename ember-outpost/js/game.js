@@ -13,9 +13,9 @@
   const ADS_FOV = 50 * PI / 180;
 
   const QUALITY_PRESETS = {
-    low:      { label: '流畅', pixelRatio: 0.72, fogSteps: 22, ssrSteps: 26, maxDpr: 1.0 },
-    balanced: { label: '均衡', pixelRatio: 1.0,  fogSteps: 36, ssrSteps: 44, maxDpr: 1.35 },
-    high:     { label: '极致', pixelRatio: 1.0,  fogSteps: 52, ssrSteps: 64, maxDpr: 1.75 }
+    low:      { label: '流畅', pixelRatio: 0.72, fogSteps: 22, ssrSteps: 26, maxDpr: 1.0,  giProbes: 1, giGdfInterval: 2 },
+    balanced: { label: '均衡', pixelRatio: 1.0,  fogSteps: 36, ssrSteps: 44, maxDpr: 1.35, giProbes: 2, giGdfInterval: 1 },
+    high:     { label: '极致', pixelRatio: 1.0,  fogSteps: 52, ssrSteps: 64, maxDpr: 1.75, giProbes: 3, giGdfInterval: 1 }
   };
 
   function angleDiff(a, b) {
@@ -50,6 +50,8 @@
       };
       // SSAO parameters (half-res hemisphere sampling + bilateral blur)
       this.ao = { radius: 1.0, bias: 0.028, strength: 2.0 };
+      // diffuse GI intensity (0 disables probe contribution -> sky fallback)
+      this.giStrength = 1.0;
 
       // --- mobile / touch detection ---
       const params = new URLSearchParams(location.search);
@@ -435,6 +437,12 @@
     }
 
     _resetGame() {
+      // release dynamic GI models of any previous run
+      if (this.enemies) {
+        for (const en of this.enemies) {
+          if (en && en.giModel) { this.renderer.giRemoveDynamic(en.giModel); en.giModel = null; }
+        }
+      }
       this._initPlayer();
       this._initArrays();
       this.gameTime = 0;
@@ -843,6 +851,9 @@
       this._unlock();
       this.input.fire = false; this.input.ads = false;
       this._resetTouchState();
+      for (const en of this.enemies) {
+        if (en && en.giModel) { this.renderer.giRemoveDynamic(en.giModel); en.giModel = null; }
+      }
       this.enemies = []; this.bolts = []; this.particles = []; this.tracers = []; this.timedLights = [];
       this.el.killFeed.innerHTML = '';
       this._showOverlay('menu');
@@ -1451,6 +1462,11 @@
         lostLosTimer: 0
       };
       this.enemies.push(en);
+      // dynamic GI model: ellipsoid SDF + surface cache tile, updated while the drone moves
+      en.giModel = this.renderer.giRegisterDynamic({
+        shape: 'ellipsoid', center: en.pos, half: [1.05, 0.82, 1.05],
+        color: [0.24, 0.28, 0.36], style: 1
+      });
       this.audio.play('spawn');
       // spawn burst
       this._spawnSparks(en.pos, [0, 1, 0], 10, [0.4, 1.2, 1.6], 2.4, 0.05, 0.5);
@@ -1520,6 +1536,7 @@
         en.pos[0] = nx; en.pos[2] = nz;
         const bob = Math.sin(this.time * 2.1 + en.bobPhase) * 0.13;
         en.pos[1] = damp(en.pos[1], gy + en.hoverH + bob, 5, dt);
+        if (en.giModel) this.renderer.giMoveDynamic(en.giModel, en.pos);
 
         // attack
         en.attackTimer -= dt;
@@ -1635,6 +1652,8 @@
       enemy.dead = true;
       enemy.deathT = 0;
       enemy.hp = 0;
+      // destroyed drone: remove its SDF from the global distance field + free surface cache tile
+      if (enemy.giModel) { this.renderer.giRemoveDynamic(enemy.giModel); enemy.giModel = null; }
       this.kills++;
       const gain = 100 + Math.max(0, this.wave) * 20 + (isCrit ? 40 : 0);
       this.score += gain;
@@ -2056,7 +2075,10 @@
         fogAmbientStrength: this.fog.ambientStrength,
         aoRadius: this.ao.radius,
         aoBias: this.ao.bias,
-        aoStrength: this.ao.strength
+        aoStrength: this.ao.strength,
+        giStrength: this.giStrength,
+        giProbeBudget: this.quality.giProbes !== undefined ? this.quality.giProbes : 2,
+        giGdfInterval: this.quality.giGdfInterval || 1
       };
       if (this.renderer) this.renderer.render(frame);
       this._lastCamera = camera;
@@ -2134,12 +2156,17 @@
     debugSpawnEnemyAt(x, z) {
       const cfg = this.waveCfg || this.waves[0];
       const gy = this.scene.terrainHeight(x, z);
-      this.enemies.push({
+      const en = {
         pos: [x, gy + 1.5, z], hp: cfg.hp, maxHp: cfg.hp, speed: cfg.speed,
         fireInterval: cfg.fireInterval, damage: cfg.damage, boltSpeed: cfg.boltSpeed,
         hoverH: 1.5, attackTimer: 2.0, strafeDir: 1, strafeTimer: 2.5,
         bobPhase: 0, yaw: 0, hitFlash: 0, spawnT: 1, dead: false, deathT: 0, radius: 0.78
+      };
+      en.giModel = this.renderer.giRegisterDynamic({
+        shape: 'ellipsoid', center: en.pos, half: [1.05, 0.82, 1.05],
+        color: [0.24, 0.28, 0.36], style: 1
       });
+      this.enemies.push(en);
     }
   }
 
