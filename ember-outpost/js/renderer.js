@@ -25,7 +25,7 @@
 
       this.width = 1;
       this.height = 1;
-      this.quality = { fogSteps: 30, ssrSteps: 44, maxPointSize: 140 };
+      this.quality = { fogSteps: 36, ssrSteps: 44, maxPointSize: 140 };
       this.time = 0;
       this.frameIndex = 0;
       this._initResources();
@@ -93,6 +93,24 @@
       this.lightColor = new Float32Array(16 * 3);
       this.lightRadius = new Float32Array(16);
       this.lightCount = 0;
+
+      // fog in-scattering lamps (static local lights, up to 4)
+      this.fogLightPos = new Float32Array(4 * 3);
+      this.fogLightColor = new Float32Array(4 * 3);
+      this.fogLightRadius = new Float32Array(4);
+      this.fogLightCount = 0;
+      {
+        const locals = this.scene.lights.filter((l) => l.intensity >= 9).slice(0, 4);
+        this.fogLightCount = locals.length;
+        locals.forEach((l, i) => {
+          this.fogLightPos[i * 3] = l.pos[0]; this.fogLightPos[i * 3 + 1] = l.pos[1]; this.fogLightPos[i * 3 + 2] = l.pos[2];
+          // warm local lamps scatter mostly their visible colour
+          this.fogLightColor[i * 3] = l.color[0] * l.intensity;
+          this.fogLightColor[i * 3 + 1] = l.color[1] * l.intensity;
+          this.fogLightColor[i * 3 + 2] = l.color[2] * l.intensity;
+          this.fogLightRadius[i] = l.radius * 0.9;
+        });
+      }
 
       // dynamic additive buffers
       this.pointsVAO = gl.createVertexArray();
@@ -502,12 +520,19 @@
       fP.v3('uCamPos', camera.pos);
       fP.v3('uSunColor', this.scene.sunColor);
       fP.i('uFogSteps', frame.quality && frame.quality.fogSteps ? frame.quality.fogSteps : this.quality.fogSteps);
-      fP.f('uFogDensity', frame.fogDensity !== undefined ? frame.fogDensity : 0.0115);
-      fP.f('uFogFalloff', frame.fogFalloff !== undefined ? frame.fogFalloff : 0.042);
-      fP.f('uFogMaxDist', 105.0);
-      fP.f('uFogSunStrength', frame.fogSunStrength !== undefined ? frame.fogSunStrength : 0.95);
-      fP.f('uFogAmbientStrength', frame.fogAmbientStrength !== undefined ? frame.fogAmbientStrength : 0.75);
+      fP.f('uFogDensity', frame.fogDensity !== undefined ? frame.fogDensity : 0.014);
+      fP.f('uFogFalloff', frame.fogFalloff !== undefined ? frame.fogFalloff : 0.045);
+      fP.f('uFogMistDensity', frame.fogMistDensity !== undefined ? frame.fogMistDensity : 0.03);
+      fP.f('uFogMistHeight', frame.fogMistHeight !== undefined ? frame.fogMistHeight : 0.4);
+      fP.f('uFogMistThickness', frame.fogMistThickness !== undefined ? frame.fogMistThickness : 1.6);
+      fP.f('uFogMaxDist', 115.0);
+      fP.f('uFogSunStrength', frame.fogSunStrength !== undefined ? frame.fogSunStrength : 3.0);
+      fP.f('uFogAmbientStrength', frame.fogAmbientStrength !== undefined ? frame.fogAmbientStrength : 0.32);
       fP.f('uTime', this.time);
+      fP.i('uFogLightCount', this.fogLightCount);
+      fP.v3v('uFogLightPos[0]', this.fogLightPos);
+      fP.v3v('uFogLightColor[0]', this.fogLightColor);
+      fP.fv('uFogLightRadius[0]', this.fogLightRadius);
       this._setShadowUniforms(fP);
       this._fullscreen();
 

@@ -13,9 +13,9 @@
   const ADS_FOV = 50 * PI / 180;
 
   const QUALITY_PRESETS = {
-    low:      { label: '流畅', pixelRatio: 0.72, fogSteps: 18, ssrSteps: 26, maxDpr: 1.0 },
-    balanced: { label: '均衡', pixelRatio: 1.0,  fogSteps: 30, ssrSteps: 44, maxDpr: 1.35 },
-    high:     { label: '极致', pixelRatio: 1.0,  fogSteps: 42, ssrSteps: 64, maxDpr: 1.75 }
+    low:      { label: '流畅', pixelRatio: 0.72, fogSteps: 22, ssrSteps: 26, maxDpr: 1.0 },
+    balanced: { label: '均衡', pixelRatio: 1.0,  fogSteps: 36, ssrSteps: 44, maxDpr: 1.35 },
+    high:     { label: '极致', pixelRatio: 1.0,  fogSteps: 52, ssrSteps: 64, maxDpr: 1.75 }
   };
 
   function angleDiff(a, b) {
@@ -42,6 +42,12 @@
       } catch (e) {}
       this.quality = Object.assign({}, QUALITY_PRESETS[this.qualityPreset]);
       this.materials = renderer.materials;
+      // volumetric height fog parameters (exponential haze + low mist + shadowed sun scattering)
+      this.fog = {
+        density: 0.014, falloff: 0.045,
+        mistDensity: 0.03, mistHeight: 0.4, mistThickness: 1.6,
+        sunStrength: 3.0, ambientStrength: 0.32
+      };
 
       this.keys = {};
       this.input = { fire: false, ads: false };
@@ -1716,10 +1722,13 @@
         quality: { fogSteps: this.quality.fogSteps, ssrSteps: this.quality.ssrSteps },
         exposure: 1.0,
         bloomStrength: 0.55,
-        fogDensity: 0.020,
-        fogSunStrength: 1.55,
-        fogAmbientStrength: 0.62,
-        fogFalloff: 0.04
+        fogDensity: this.fog.density,
+        fogFalloff: this.fog.falloff,
+        fogMistDensity: this.fog.mistDensity,
+        fogMistHeight: this.fog.mistHeight,
+        fogMistThickness: this.fog.mistThickness,
+        fogSunStrength: this.fog.sunStrength,
+        fogAmbientStrength: this.fog.ambientStrength
       };
       if (this.renderer) this.renderer.render(frame);
       this._lastCamera = camera;

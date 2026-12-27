@@ -134,7 +134,10 @@ void main() {
     vec3 viewDir = normalize(-V);
     vec3 sky = texture(uSkyLUT, dirToSkyUV(viewDir)).rgb;
     float cosSun = dot(viewDir, uSunDir);
+    float sunAmt = max(cosSun, 0.0);
     sky += uSunColor * uSunDiscIntensity * smoothstep(0.99982, 0.99995, cosSun);
+    // atmospheric halo around the sun (bloom-like aureole in the sky shader)
+    sky += uSunColor * (0.55 * pow(sunAmt, 180.0) + 0.085 * pow(sunAmt, 16.0));
     oColor = vec4(sky, 1.0);
     return;
   }
@@ -302,12 +305,19 @@ uniform mat4 uInvViewProj;
 uniform vec3 uCamPos;
 uniform vec3 uSunColor;
 uniform int uFogSteps;
-uniform float uFogDensity;
-uniform float uFogFalloff;
+uniform float uFogDensity;       // exponential height haze density at ground level
+uniform float uFogFalloff;       // height falloff of the haze (1 / m)
+uniform float uFogMistDensity;   // peak density of the low-lying mist layer
+uniform float uFogMistHeight;    // centre height of the mist layer
+uniform float uFogMistThickness; // gaussian thickness of the mist layer
 uniform float uFogMaxDist;
 uniform float uFogSunStrength;
 uniform float uFogAmbientStrength;
 uniform float uTime;
+uniform int uFogLightCount;
+uniform vec3 uFogLightPos[4];
+uniform vec3 uFogLightColor[4];
+uniform float uFogLightRadius[4];
 out vec4 oFog;
 
 void main() {
@@ -323,14 +333,19 @@ void main() {
   }
   if (tMax < 0.05) { oFog = vec4(0.0, 0.0, 0.0, 1.0); return; }
 
+  // dual-lobe Henyey-Greenstein phase: strong forward lobe for crepuscular rays + faint back scatter
   float cosSun = dot(rd, uSunDir);
-  float g = 0.72;
-  float g2 = g * g;
-  float hg = (1.0 - g2) / (12.5663 * pow(max(1.0 + g2 - 2.0 * g * cosSun, 1e-4), 1.5));
+  float gF = 0.78, gF2 = gF * gF;
+  float hgF = (1.0 - gF2) / (12.5663 * pow(max(1.0 + gF2 - 2.0 * gF * cosSun, 1e-4), 1.5));
+  float gB = 0.25, gB2 = gB * gB;
+  float hgB = (1.0 - gB2) / (12.5663 * pow(max(1.0 + gB2 + 2.0 * gB * cosSun, 1e-4), 1.5));
   float iso = 1.0 / 12.5663;
-  float phase = mix(iso, hg, 0.78);
+  float phase = iso * 0.20 + hgF * 0.68 + hgB * 0.12;
 
+  // ambient in-scattered sky colour along the view ray (sampled from the atmosphere LUT)
   vec3 ambColor = textureLod(uSkyLUT, dirToSkyUV(vec3(rd.x, max(rd.y, 0.06), rd.z)), 6.0).rgb;
+  // a touch of warm ground bounce for the low mist
+  vec3 groundBounce = uSunColor * 0.012 + vec3(0.035, 0.032, 0.03);
 
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   int steps = uFogSteps;
@@ -342,13 +357,34 @@ void main() {
     float t = (float(i) + jitter) * dt;
     vec3 p = uCamPos + rd * t;
     float h = max(p.y, 0.0);
-    float dens = uFogDensity * exp(-uFogFalloff * h);
-    // light ground mist wisps
-    dens *= 0.86 + 0.14 * sin(p.x * 0.31 + uTime * 0.12 + sin(p.z * 0.23 - uTime * 0.07));
+
+    // --- height fog: exponential haze + gaussian low mist with animated wisps ---
+    float haze = uFogDensity * exp(-uFogFalloff * h);
+    float mh = (h - uFogMistHeight) / max(uFogMistThickness, 0.05);
+    float mistLayer = exp(-mh * mh);
+    float wisp = 0.58 + 0.42 * sin(p.x * 0.19 + uTime * 0.06 + sin(p.z * 0.13 + 0.7)) *
+                           cos(p.z * 0.16 - uTime * 0.045 + p.x * 0.06);
+    wisp = clamp(wisp, 0.18, 1.12);
+    float mist = uFogMistDensity * mistLayer * wisp;
+    float dens = (haze + mist) * (0.93 + 0.07 * sin(p.x * 0.09 + p.z * 0.06 + uTime * 0.07));
+
+    // --- sun shadow test per march step (CSM) -> volumetric light shafts ---
     float vis = sampleFogShadow(p);
     vec3 sunScatter = uSunColor * uFogSunStrength * phase * vis;
-    vec3 ambScatter = ambColor * uFogAmbientStrength;
-    vec3 inScatter = dens * (sunScatter + ambScatter);
+    vec3 ambScatter = (ambColor * uFogAmbientStrength + groundBounce * (0.35 + mistLayer * 0.65));
+
+    // --- local lamp in-scattering (no shadow, gives soft volumetric halos around the gantry lamps) ---
+    vec3 lampScatter = vec3(0.0);
+    for (int j = 0; j < 4; j++) {
+      if (j >= uFogLightCount) break;
+      vec3 lv = uFogLightPos[j] - p;
+      float d = length(lv);
+      float att = max(1.0 - d / max(uFogLightRadius[j], 0.1), 0.0);
+      att = (att * att) / (1.0 + 0.42 * d * d);
+      lampScatter += uFogLightColor[j] * att;
+    }
+
+    vec3 inScatter = dens * (sunScatter + ambScatter + lampScatter * 1.35);
     float stepT = exp(-dens * 1.12 * dt);
     scatter += T * inScatter * (1.0 - stepT) / 1.12;
     T *= stepT;
@@ -386,16 +422,17 @@ void main() {
   float wsum = 0.0;
   vec2 lo = vec2(0.5) / uFogSize;
   vec2 hi = vec2(1.0) - lo;
-  for (int y = 0; y < 2; y++) {
-    for (int x = 0; x < 2; x++) {
+  // 3x3 depth-aware tent upsample: keeps shafts crisp at silhouettes without blocky halos
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
       vec2 cell = base + vec2(float(x), float(y)) + 0.5;
       vec2 cuv = clamp(cell / uFogSize, lo, hi);
       float dN = texture(uDepthTex, cuv).r;
       float zN = linearDepth(dN);
-      float w = 1.0 / (0.02 + abs(zN - zC) * 0.35);
-      vec2 off = cell - (vUV * uFogSize);
-      float bil = max(0.0, 1.0 - abs(off.x)) * max(0.0, 1.0 - abs(off.y));
-      w *= (0.12 + bil);
+      float depthW = 1.0 / (0.02 + abs(zN - zC) * 0.32);
+      float tentX = 1.0 - 0.5 * abs(cell.x - vUV.x * uFogSize.x);
+      float tentY = 1.0 - 0.5 * abs(cell.y - vUV.y * uFogSize.y);
+      float w = depthW * max(tentX, 0.05) * max(tentY, 0.05);
       acc += texture(uFogTex, cuv) * w;
       wsum += w;
     }
