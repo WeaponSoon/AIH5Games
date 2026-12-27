@@ -46,6 +46,52 @@
     };
   }
 
+  /* Character rig helpers: build a local bone matrix whose local -Y points along dir. */
+  function charBoneMatrix(origin, dir) {
+    const yA = [-dir[0], -dir[1], -dir[2]];
+    const zrefs = [[0, 0, 1], [0, 1, 0], [1, 0, 0]];
+    let zA = [0, 0, 1];
+    for (const ref of zrefs) {
+      const d = yA[0] * ref[0] + yA[1] * ref[1] + yA[2] * ref[2];
+      const p = [ref[0] - yA[0] * d, ref[1] - yA[1] * d, ref[2] - yA[2] * d];
+      const l = Math.hypot(p[0], p[1], p[2]);
+      if (l > 1e-4) { zA = [p[0] / l, p[1] / l, p[2] / l]; break; }
+    }
+    const xA = vec3.cross(yA, zA);
+    const out = new Float32Array(16);
+    out[0] = xA[0]; out[1] = xA[1]; out[2] = xA[2]; out[3] = 0;
+    out[4] = yA[0]; out[5] = yA[1]; out[6] = yA[2]; out[7] = 0;
+    out[8] = zA[0]; out[9] = zA[1]; out[10] = zA[2]; out[11] = 0;
+    out[12] = origin[0]; out[13] = origin[1]; out[14] = origin[2]; out[15] = 1;
+    return out;
+  }
+
+  /* Two-bone IK in the plane defined by the pole hint. */
+  function solveTwoBone(shoulder, target, pole, l1, l2) {
+    const dx = target[0] - shoulder[0], dy = target[1] - shoulder[1], dz = target[2] - shoulder[2];
+    let d = Math.hypot(dx, dy, dz);
+    const dir = d > 1e-5 ? [dx / d, dy / d, dz / d] : [0, -1, 0];
+    d = clamp(d, Math.abs(l1 - l2) + 0.02, (l1 + l2) * 0.995);
+    const tgt = [shoulder[0] + dir[0] * d, shoulder[1] + dir[1] * d, shoulder[2] + dir[2] * d];
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const pd = pole[0] * dir[0] + pole[1] * dir[1] + pole[2] * dir[2];
+    let perp = [pole[0] - dir[0] * pd, pole[1] - dir[1] * pd, pole[2] - dir[2] * pd];
+    let pl = Math.hypot(perp[0], perp[1], perp[2]);
+    if (pl < 1e-4) {
+      const fall = [0, 0, -1];
+      const fd = fall[0] * dir[0] + fall[1] * dir[1] + fall[2] * dir[2];
+      perp = [fall[0] - dir[0] * fd, fall[1] - dir[1] * fd, fall[2] - dir[2] * fd];
+      pl = Math.hypot(perp[0], perp[1], perp[2]) || 1;
+    }
+    const elbow = [shoulder[0] + dir[0] * a + perp[0] / pl * h,
+                   shoulder[1] + dir[1] * a + perp[1] / pl * h,
+                   shoulder[2] + dir[2] * a + perp[2] / pl * h];
+    const uDir = vec3.normalize([elbow[0] - shoulder[0], elbow[1] - shoulder[1], elbow[2] - shoulder[2]]);
+    const lDir = vec3.normalize([tgt[0] - elbow[0], tgt[1] - elbow[1], tgt[2] - elbow[2]]);
+    return { elbow, upperDir: uDir, lowerDir: lDir };
+  }
+
   class Game {
     constructor(renderer) {
       this.renderer = renderer;
@@ -348,31 +394,17 @@
 
     _buildCharacterProto() {
       const gl = this.gl;
-      const bTorso = new Geometry.Builder(), bHead = new Geometry.Builder(), bLeg = new Geometry.Builder(),
-            bArm = new Geometry.Builder(), bGun = new Geometry.Builder();
-      const { box, cylinder, sphere } = Geometry;
-      // torso (jacket)
-      const P = (x, y, z) => m4.compose(x, y, z, 0, 0, 0);
-      bTorso.add(box(0.46, 0.62, 0.27), P(0, 1.19, 0));
-      bTorso.add(box(0.57, 0.13, 0.31), P(0, 1.45, 0));
-      bTorso.add(box(0.36, 0.1, 0.28), P(0, 0.9, 0));
-      // head
-      bHead.add(sphere(0.165, 12, 8), m4.compose(0, 1.69, 0, 0, 0, 0, 1.0, 1.12, 1.02));
-      // leg pivot at hip
-      bLeg.add(box(0.18, 0.8, 0.21), P(0, -0.42, 0.01));
-      bLeg.add(box(0.19, 0.11, 0.32), P(0, -0.865, 0.06));
-      // arm pivot at shoulder
-      bArm.add(box(0.135, 0.54, 0.16), P(0, -0.28, 0));
-      bArm.add(sphere(0.075, 8, 6), P(0, -0.57, 0.02));
-      // rifle held in right hand (points +Z)
-      bGun.add(box(0.075, 0.11, 0.5), P(0, 0, 0.2));
-      bGun.add(cylinder(0.022, 0.022, 0.34, 8), m4.compose(0, 0.025, 0.6, PI / 2, 0, 0));
-      bGun.add(box(0.045, 0.15, 0.07), m4.compose(0, -0.11, 0.2, -0.25, 0, 0));
-      bGun.add(box(0.05, 0.05, 0.18), P(0, 0.075, 0.14));
-      bGun.add(box(0.055, 0.04, 0.3), P(0, 0.005, -0.23));
-      this.charProto = {
-        torso: bTorso.build(gl), head: bHead.build(gl), leg: bLeg.build(gl), arm: bArm.build(gl), gun: bGun.build(gl)
-      };
+      const C = (window.BLENDER_MODELS || {}).character || {};
+      this.charProto = {};
+      for (const bone of Object.keys(C)) {
+        const parts = [];
+        for (const mat of Object.keys(C[bone])) {
+          const data = C[bone][mat];
+          if (!data || !data.i || !data.i.length) continue;
+          parts.push({ mat, mesh: Geometry.uploadMeshArrays(gl, Geometry.fromBlenderPart(data)) });
+        }
+        if (parts.length) this.charProto[bone] = parts;
+      }
     }
 
     _buildDroneProto() {
@@ -510,6 +542,8 @@
       const rnd = mulberry(7731);
       const jackets = ['jacket', 'jacketRed', 'jacketGreen', 'jacketTan', 'jacketPink'];
       const pants = ['pants', 'pants', 'pantsLight'];
+      const hairs = ['hair', 'hair', 'hairBrown', 'hairGrey'];
+      const skins = ['skin', 'skin', 'skinLight', 'skinDark'];
       for (const loop of this.city.pedLoops) {
         for (let i = 0; i < loop.count; i++) {
           const body = rnd() > 0.5;
@@ -520,6 +554,8 @@
             baseY: loop.baseY, phase: rnd() * TAU,
             jacketMat: jackets[Math.floor(rnd() * jackets.length)],
             pantsMat: pants[Math.floor(rnd() * pants.length)],
+            hairMat: hairs[Math.floor(rnd() * hairs.length)],
+            skinMat: skins[Math.floor(rnd() * skins.length)],
             scale: 0.92 + rnd() * 0.12, body
           });
         }
@@ -1536,7 +1572,8 @@
       const dist = aiming ? 3.5 : 4.9;
       const shoulder = aiming ? 0.55 : 0;
       const fy = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
-      const rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
+      // aiming camera shifts to the right shoulder (character right is local -X = screen-right)
+      const rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw);
       const target = [p.pos[0], p.pos[1] + 1.5, p.pos[2]];
       const el = this.camEl;
       const desired = [
@@ -1578,8 +1615,8 @@
     _muzzleWorld() {
       const p = this.player;
       const yaw = this.camYaw;
-      const fy = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-      return [p.pos[0] + fy * 0.9 + rx * 0.32, p.pos[1] + 1.28, p.pos[2] + fz * 0.9 + rz * 0.32];
+      const fy = Math.sin(yaw), fz = Math.cos(yaw), rx = -Math.cos(yaw), rz = Math.sin(yaw);
+      return [p.pos[0] + fy * 0.78 + rx * 0.14, p.pos[1] + 1.27, p.pos[2] + fz * 0.78 + rz * 0.14];
     }
 
     _shoot() {
@@ -2089,41 +2126,85 @@
      * Character / parts building for rendering
      * ============================================================ */
     _charParts(out, proto, root, opts) {
-      // root: Matrix4 at feet; walks on +Z
+      // root: Matrix4 at feet; character faces +Z, +Y up, -X = character's right
       const phase = opts.phase || 0;
-      const move = opts.move || 0; // 0..1 walk amount
-      const swing = Math.sin(phase) * 0.62 * move;
-      const bob = Math.abs(Math.sin(phase)) * 0.035 * move;
-      const matTorso = opts.jacketMat || 'jacket';
+      const move = opts.move || 0;
+      const matJacket = opts.jacketMat || 'jacket';
       const matPants = opts.pantsMat || 'pants';
+      const matHair = opts.hairMat || 'hair';
+      const matSkin = opts.skinMat || 'skin';
       const noShadow = !!opts.noShadow;
       const scale = opts.scale || 1;
-      const base = m4.mul(root, m4.translation(0, bob, 0));
-      const tRoot = m4.mul(m4.scaling(scale, scale, scale), base); // scale then transform? compose: Troot*S
-      // careful: base already scaled? root given unscaled; apply scale in local
+      const base = m4.mul(root, m4.translation(0, Math.abs(Math.sin(phase)) * 0.030 * move, 0));
       const R = m4.mul(base, m4.scaling(scale, scale, scale));
-      const add = (material, mesh, local, noSh = noShadow) => out.push({ material, mesh, matrix: m4.mul(R, local), noShadow: noSh });
-      add(matTorso, proto.torso, m4.create());
-      add('skin', proto.head, m4.create());
-      // legs (pivot at hip)
-      const legL = m4.mul(m4.translation(-0.115, 0.87, 0), m4.compose(0, 0, 0, -swing, 0, 0));
-      const legR = m4.mul(m4.translation(0.115, 0.87, 0), m4.compose(0, 0, 0, swing, 0, 0));
-      add(matPants, proto.leg, legL);
-      add(matPants, proto.leg, legR);
-      // arms
-      const armSwing = Math.sin(phase) * 0.5 * move;
-      const armL = m4.mul(m4.translation(-0.315, 1.44, 0), m4.compose(0, 0, 0, swing * 0.75, 0, 0));
-      add(matTorso, proto.arm, armL);
+      const resolve = (m) => {
+        if (m === 'jacket') return matJacket;
+        if (m === 'pants') return matPants;
+        if (m === 'hair') return matHair;
+        if (m === 'skin') return matSkin;
+        if (m === 'trim') return 'polymer';
+        if (m === 'glass') return 'carGlass';
+        return m;
+      };
+      const emit = (bone, local, noSh = noShadow) => {
+        const list = proto[bone];
+        if (!list) return;
+        for (const pt of list) {
+          out.push({ material: resolve(pt.mat), mesh: pt.mesh, matrix: m4.mul(R, local), noShadow: noSh });
+        }
+      };
+      const mm = (...ms) => ms.reduce((a, b) => m4.mul(a, b));
+      const rx = (a) => m4.compose(0, 0, 0, a, 0, 0);
+      const tr = (x, y, z) => m4.translation(x, y, z);
+
+      // static torso & head (jacket, pelvis, collar, zipper, head, hair); head slightly reduced for proportions
+      emit('torso', m4.create());
+      const headM = m4.mul(m4.translation(0, 1.53, 0),
+                           m4.mul(m4.scaling(0.93, 0.93, 0.93), m4.translation(0, -1.53, 0)));
+      emit('head', headM);
+
+      // two-segment legs: hip swing + knee bend
+      const swing = Math.sin(phase);
+      const thighL = -swing * 0.58 * move;
+      const thighR = swing * 0.58 * move;
+      const bendL = (0.06 + 0.80 * Math.max(0, Math.cos(phase - 0.45))) * move;
+      const bendR = (0.06 + 0.80 * Math.max(0, Math.cos(phase + PI - 0.45))) * move;
+      const hipL = mm(tr(0.10, 0.94, 0), rx(thighL));
+      const hipR = mm(tr(-0.10, 0.94, 0), rx(thighR));
+      const kneeL = mm(hipL, tr(0, -0.44, 0), rx(bendL));
+      const kneeR = mm(hipR, tr(0, -0.44, 0), rx(bendR));
+      emit('thighL', hipL); emit('thighR', hipR);
+      emit('shinL', kneeL); emit('shinR', kneeR);
+
+      const SX = 0.225, SY = 1.435, L1 = 0.285, L2 = 0.306;
       if (opts.armed) {
-        // right arm forward holding rifle
-        const armR = m4.mul(m4.translation(0.315, 1.44, 0), m4.compose(0, 0, 0, -1.12 - armSwing * 0.2, 0, 0));
-        add(matTorso, proto.arm, armR);
-        const handY = 1.44 - Math.cos(1.12) * 0.57, handZ = Math.sin(1.12) * 0.57;
-        const gunLocal = m4.compose(0.31, handY + 0.04, handZ + 0.04, -0.06 + (opts.aim ? 0.04 : 0), -0.06, 0);
-        if (proto.gun) add('gunmetal', proto.gun, gunLocal, false);
+        // two-hand rifle hold: right hand on the grip, left hand under the handguard
+        const G = opts.aim ? [-0.085, 1.285, 0.105] : [-0.09, 1.20, 0.16];
+        const pitch = opts.aim ? -0.02 : 0.07;
+        const gunM = mm(tr(G[0], G[1], G[2]), rx(pitch));
+        const sy = 0.015 * Math.cos(pitch) - 0.26 * Math.sin(pitch);
+        const sz = 0.015 * Math.sin(pitch) + 0.26 * Math.cos(pitch);
+        const leftTarget = [G[0], G[1] + sy, G[2] + sz];
+        const shR = [-SX, SY, 0], shL = [SX, SY, 0];
+        const ikR = solveTwoBone(shR, G, [-0.8, -0.6, -0.2], L1, L2);
+        const ikL = solveTwoBone(shL, leftTarget, [0.7, -0.7, 0.1], L1, L2);
+        emit('upperArmR', charBoneMatrix(shR, ikR.upperDir));
+        emit('foreArmR', charBoneMatrix(ikR.elbow, ikR.lowerDir));
+        emit('upperArmL', charBoneMatrix(shL, ikL.upperDir));
+        emit('foreArmL', charBoneMatrix(ikL.elbow, ikL.lowerDir));
+        emit('gun', gunM, false);
       } else {
-        const armR = m4.mul(m4.translation(0.315, 1.44, 0), m4.compose(0, 0, 0, -swing * 0.75, 0, 0));
-        add(matTorso, proto.arm, armR);
+        // relaxed arm swing for pedestrians
+        const upperL = swing * 0.48 * move;
+        const upperR = -swing * 0.48 * move;
+        const elbowL = -(0.14 + 0.30 * Math.max(0, -swing) * move + 0.05 * move);
+        const elbowR = -(0.14 + 0.30 * Math.max(0, swing) * move + 0.05 * move);
+        const armL = mm(tr(SX, SY, 0), rx(upperL));
+        const armR = mm(tr(-SX, SY, 0), rx(upperR));
+        const foreL = mm(armL, tr(0, -L1, 0), rx(elbowL));
+        const foreR = mm(armR, tr(0, -L1, 0), rx(elbowR));
+        emit('upperArmL', armL); emit('foreArmL', foreL);
+        emit('upperArmR', armR); emit('foreArmR', foreR);
       }
     }
 
@@ -2150,7 +2231,8 @@
         const parts = [];
         this._charParts(parts, this.charProto, root, {
           phase: p.walkPhase, move: p.onGround ? clamp(speed / 4.3, 0, 1.3) : 0.15,
-          jacketMat: 'jacket', pantsMat: 'pants', armed: true, aim: this.input.aim, noShadow: false, scale: 1.0
+          jacketMat: 'jacket', pantsMat: 'pants', hairMat: 'hair', skinMat: 'skin',
+          armed: true, aim: this.input.aim, noShadow: false, scale: 1.0
         });
         list.push({ parts });
       }
@@ -2161,6 +2243,7 @@
         const parts = [];
         this._charParts(parts, proto, root, {
           phase: ped.phase, move: 1, jacketMat: ped.jacketMat, pantsMat: ped.pantsMat,
+          hairMat: ped.hairMat, skinMat: ped.skinMat,
           armed: false, noShadow: true, scale: ped.scale
         });
         list.push({ parts });

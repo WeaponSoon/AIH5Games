@@ -67,10 +67,11 @@ python3 -m http.server 8080
 blender -b --python tools/build_models.py
 ```
 
-脚本使用 `bmesh` / 轮廓放样（Catmull-Rom 纵向截面 + 超椭圆圆角截面）建模并导出 `dusk-harbor/js/models_blender.js`（`window.BLENDER_MODELS`，约 2.8 MB）：
+脚本使用 `bmesh` / 轮廓放样（Catmull-Rom 纵向截面 + 超椭圆圆角截面）建模并导出 `dusk-harbor/js/models_blender.js`（`window.BLENDER_MODELS`，约 3.4 MB）：
 
 - **载具**（`sedan` / `taxi` / `sports` / `van`，各约 1.56–1.75 万三角面）：车身与座舱为光滑放样壳体，座舱按面分配车漆/玻璃材质，前挡风、侧窗、后挡风与车体共面贴合（不再有悬空玻璃片）；轮胎为旋转体胎壁/胎面，轮毂含轮辋、双辐/单辐条、刹车盘与卡钳；另有后视镜、门把手、格栅、灯组、包围、侧裙、尾翼、排气、车牌与车顶灯箱等细节。
-- 材质部件：`paint / glass / trim / tire / chrome / rimAlloy / rimBronze / brakeDisc / lightsFront / lightsRear / taxiSign`，运行时按车漆色动态绑定材质并自动计算切线；车漆/玻璃/轮胎采用 `tex:null` 的纯 PBR 参数（玻璃低粗糙度金属反射、无幕墙格纹），导出时按顶点属性去重。
+- **人物**（`character`，约 1.48 万三角面）：放样头骨 + 五官（眉、眼白/瞳孔、鼻梁鼻翼、唇、耳、下巴）+ 立体短发，立领拉链夹克（拉链、斜插袋、胸袋、袖袋、下摆）、工装裤与大腿侧袋、系带鞋/靴、带指节与拇指的双手；11 根动画骨（`torso / head / thighL,R / shinL,R / upperArmL,R / foreArmL,R / gun`），腿部髋膝两段行走、手臂肘部摆动，持枪时用双骨 IK 让双手分别握住握把与护木；枪械含机匣、导轨、护木、枪管、制退器、弹匣、枪托、光学瞄具与镜片。
+- 材质部件：载具 `paint / glass / trim / tire / chrome / rimAlloy / rimBronze / brakeDisc / lightsFront / lightsRear / taxiSign`；人物 `jacket / pants / skin / hair / shoes / trim / chrome / gunmetal / glass`（行人随机衣裤、发色与肤色）。运行时动态绑定材质并自动计算切线；车漆/玻璃/轮胎/人物皮肤衣物采用 `tex:null` 的纯 PBR 参数（玻璃低粗糙度金属反射、无幕墙格纹），导出时按顶点属性去重。
 - **地标塔**（`landmark`）：基座裙楼 + 三段玻璃退台 + 混凝土/金属肋柱 + 霓虹腰线 + 屋面设备 + 塔尖，约 2.2k 三角面，作为楔形广场主视觉。
 - 导出坐标已由 Blender Z-up 转为游戏 Y-up 并修正绕序；运行时 `Geometry.fromBlenderPart` 计算切线后上传 VAO。
 
@@ -86,7 +87,7 @@ dusk-harbor/
 └── js/
     ├── math.js / gl-utils.js / geometry.js / textures.js   引擎基础（geometry 增加 Blender 网格转换）
     ├── shaders-common.js / shaders-deferred.js / shaders-forward.js / shaders-gi.js   渲染管线
-    ├── models_blender.js  Blender 生成的载具与地标模型数据
+    ├── models_blender.js  Blender 生成的载具、人物与地标模型数据
     ├── scene.js           港湾岛街区生成：地形、海面、道路、建筑、广场、植被、GI 模型、车辆/行人数据
     ├── audio.js           合成音效 + 引擎声（随速度/油门变化）
     ├── renderer.js        延迟渲染 / CSM / SSR / 体积雾 / SSAO / GI 调度

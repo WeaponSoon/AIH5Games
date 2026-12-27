@@ -659,6 +659,256 @@ def build_van():
     return O
 
 
+# ------------------------------------------------------------------ character (Blender-built player / pedestrian)
+def build_vertical(name, mat, bone, keys, power=2.6, N=20, sub=2, smooth_angle=55):
+    """Loft an upright rounded cross-section along Blender Z (up).
+
+    keys: list of (z, half_width_x, half_depth_y, center_y).
+    Output local space: Blender x = character right/left, y = forward, z = up.
+    """
+    stations, _ = subdivide_keys(
+        [{'y': k[0], 'hw': k[1], 'hd': k[2], 'cy': k[3]} for k in keys],
+        ['hw', 'hd', 'cy'], sub=sub)
+    zs = [s['y'] for s in stations]
+    exp = 2.0 / power
+    rings = []
+    for s in stations:
+        hw, hd, cy = s['hw'], s['hd'], s['cy']
+        ring = []
+        for k in range(N):
+            a = TAU * k / N
+            c, sn = math.cos(a), math.sin(a)
+            ring.append((hw * math.copysign(abs(c) ** exp, c),
+                         cy + hd * math.copysign(abs(sn) ** exp, sn)))
+        rings.append(ring)
+    verts = []
+    for i, ring in enumerate(rings):
+        for (x, y) in ring:
+            verts.append((x, y, zs[i]))
+    faces = []
+    if len(zs) > 1:
+        for i in range(len(zs) - 1):
+            for j in range(N):
+                a = i * N + j
+                b = i * N + (j + 1) % N
+                c = (i + 1) * N + (j + 1) % N
+                d = (i + 1) * N + j
+                faces.append((a, b, c, d))
+    faces.append(tuple(range(N)))
+    base = (len(zs) - 1) * N
+    faces.append(tuple(base + j for j in reversed(range(N))))
+    obj = make_mesh_obj(name, verts, faces, [mat], smooth_angle=smooth_angle)
+    obj['bone'] = bone
+    return obj
+
+
+def build_character():
+    O = []
+
+    def A(obj, bone):
+        obj['bone'] = bone
+        O.append(obj)
+        return obj
+
+    # ---------------- torso: jacket shell + pelvis + zipper / pockets / collar ----------------
+    torso_keys = [
+        (0.925, 0.185, 0.114, 0.0),
+        (0.955, 0.194, 0.122, 0.0),
+        (0.995, 0.188, 0.120, 0.0),
+        (1.055, 0.172, 0.112, 0.0),
+        (1.140, 0.180, 0.118, 0.0),
+        (1.240, 0.200, 0.126, 0.004),
+        (1.340, 0.218, 0.135, 0.006),
+        (1.420, 0.232, 0.130, 0.004),
+        (1.470, 0.218, 0.114, 0.0),
+        (1.505, 0.172, 0.093, 0.0),
+    ]
+    A(build_vertical('jacket_torso', 'jacket', 'torso', torso_keys, power=3.1, N=24, sub=2), 'torso')
+    pelvis_keys = [
+        (0.845, 0.155, 0.095, 0.0),
+        (0.875, 0.178, 0.108, 0.004),
+        (0.915, 0.186, 0.114, 0.004),
+        (0.955, 0.184, 0.112, 0.0),
+        (0.985, 0.174, 0.108, 0.0),
+    ]
+    A(build_vertical('pelvis', 'pants', 'torso', pelvis_keys, power=3.0, N=18, sub=2), 'torso')
+
+    collar_keys = [
+        (1.495, 0.086, 0.094, 0.0),
+        (1.535, 0.080, 0.086, -0.002),
+        (1.565, 0.070, 0.075, -0.004),
+        (1.585, 0.065, 0.069, -0.004),
+    ]
+    A(build_vertical('jacket_collar', 'jacket', 'torso', collar_keys, power=2.8, N=18, sub=2), 'torso')
+
+    zip_keys = [
+        (0.935, 0.0065, 0.0045, 0.121),
+        (0.990, 0.0065, 0.0045, 0.120),
+        (1.055, 0.0065, 0.0045, 0.113),
+        (1.140, 0.0065, 0.0045, 0.119),
+        (1.240, 0.0065, 0.0045, 0.133),
+        (1.340, 0.0065, 0.0045, 0.142),
+        (1.420, 0.0065, 0.0045, 0.137),
+        (1.470, 0.0065, 0.0045, 0.119),
+        (1.500, 0.0065, 0.0045, 0.099),
+        (1.555, 0.0060, 0.0040, 0.083),
+        (1.580, 0.0055, 0.0038, 0.066),
+    ]
+    A(build_vertical('zipper', 'chrome', 'torso', zip_keys, power=2.4, N=8, sub=2), 'torso')
+    A(box('zip_pull', 'chrome', (0, 0.135, 1.405), (0.018, 0.014, 0.048), bevel=0.006, seg=1), 'torso')
+    for sx in (-1, 1):
+        A(box('pocket_welt', 'trim', (sx * 0.108, 0.109, 1.050),
+              (0.105, 0.014, 0.020), bevel=0.008, seg=1,
+              rot=Matrix.Rotation(sx * 0.45, 3, 'Y')), 'torso')
+    A(box('chest_pocket', 'trim', (0.102, 0.124, 1.305),
+          (0.072, 0.012, 0.017), bevel=0.006, seg=1,
+          rot=Matrix.Rotation(-0.18, 3, 'Y')), 'torso')
+    A(box('back_yoke', 'trim', (0, -0.133, 1.385), (0.30, 0.010, 0.014), bevel=0.005, seg=1), 'torso')
+
+    # ---------------- head + hair ----------------
+    neck_keys = [
+        (1.475, 0.056, 0.060, -0.004),
+        (1.535, 0.052, 0.057, -0.004),
+        (1.590, 0.055, 0.060, 0.0),
+    ]
+    A(build_vertical('neck', 'skin', 'head', neck_keys, power=2.4, N=18, sub=2), 'head')
+    head_keys = [
+        (1.565, 0.060, 0.070, 0.012),
+        (1.585, 0.078, 0.087, 0.010),
+        (1.615, 0.092, 0.103, 0.006),
+        (1.655, 0.100, 0.112, 0.003),
+        (1.700, 0.104, 0.116, 0.000),
+        (1.745, 0.102, 0.118, -0.004),
+        (1.795, 0.095, 0.110, -0.008),
+        (1.835, 0.072, 0.085, -0.010),
+        (1.855, 0.032, 0.040, -0.010),
+    ]
+    A(build_vertical('head_skull', 'skin', 'head', head_keys, power=2.15, N=24, sub=2), 'head')
+    A(ellipsoid('chin', 'skin', (0, 0.062, 1.586), (0.044, 0.038, 0.030), segs=12, rings=8), 'head')
+    A(ellipsoid('nose_bridge', 'skin', (0, 0.112, 1.705), (0.014, 0.026, 0.040), segs=12, rings=8), 'head')
+    A(ellipsoid('nose_tip', 'skin', (0, 0.126, 1.676), (0.019, 0.024, 0.022), segs=12, rings=8), 'head')
+    for sx in (-1, 1):
+        A(ellipsoid('nostril', 'skin', (sx * 0.016, 0.119, 1.668), (0.011, 0.014, 0.011), segs=8, rings=6), 'head')
+        A(ellipsoid('ear', 'skin', (sx * 0.102, -0.004, 1.688), (0.014, 0.024, 0.034), segs=10, rings=6), 'head')
+        A(ellipsoid('brow', 'hair', (sx * 0.043, 0.110, 1.731), (0.030, 0.010, 0.0055), segs=10, rings=6), 'head')
+        A(ellipsoid('eye_white', 'eyeWhite', (sx * 0.043, 0.108, 1.705), (0.019, 0.008, 0.010), segs=10, rings=6), 'head')
+        A(ellipsoid('iris', 'hair', (sx * 0.043, 0.115, 1.705), (0.0085, 0.005, 0.0085), segs=8, rings=6), 'head')
+        A(ellipsoid('sideburn', 'hair', (sx * 0.095, 0.018, 1.705), (0.013, 0.024, 0.044), segs=8, rings=6), 'head')
+    A(ellipsoid('lip_upper', 'lip', (0, 0.109, 1.629), (0.028, 0.008, 0.005), segs=10, rings=6), 'head')
+    A(ellipsoid('lip_lower', 'lip', (0, 0.108, 1.620), (0.024, 0.009, 0.0055), segs=10, rings=6), 'head')
+    A(ellipsoid('hair_main', 'hair', (0, -0.018, 1.782), (0.109, 0.116, 0.086), segs=18, rings=10), 'head')
+    A(ellipsoid('hair_fringe', 'hair', (0.012, 0.072, 1.818), (0.084, 0.055, 0.048), segs=16, rings=8, rot_x=0.22), 'head')
+    A(ellipsoid('hair_back', 'hair', (0, -0.086, 1.700), (0.088, 0.052, 0.080), segs=16, rings=8), 'head')
+
+    # ---------------- legs (bones thighL/R, shinL/R; separate mesh per side) ----------------
+    for side, sfx in ((1, 'L'), (-1, 'R')):
+        thigh_keys = [
+            (0.045, 0.080, 0.098, 0.0),
+            (0.000, 0.095, 0.112, 0.0),
+            (-0.080, 0.092, 0.108, 0.0),
+            (-0.170, 0.085, 0.098, 0.0),
+            (-0.270, 0.075, 0.088, 0.0),
+            (-0.360, 0.067, 0.079, 0.002),
+            (-0.425, 0.061, 0.073, 0.004),
+            (-0.455, 0.056, 0.066, 0.004),
+        ]
+        A(build_vertical('thigh_' + sfx, 'pants', 'thigh' + sfx, thigh_keys, power=2.7, N=16, sub=2), 'thigh' + sfx)
+        A(box('cargo_pocket_' + sfx, 'pants', (side * 0.074, -0.004, -0.195),
+              (0.036, 0.105, 0.125), bevel=0.022, seg=2), 'thigh' + sfx)
+        A(box('cargo_flap_' + sfx, 'trim', (side * 0.080, -0.004, -0.138),
+              (0.024, 0.110, 0.028), bevel=0.010, seg=1), 'thigh' + sfx)
+        A(box('cargo_button_' + sfx, 'chrome', (side * 0.093, 0.022, -0.142),
+              (0.012, 0.016, 0.016), bevel=0.005, seg=1), 'thigh' + sfx)
+
+        shin_keys = [
+            (0.030, 0.058, 0.070, 0.0),
+            (0.000, 0.062, 0.074, 0.0),
+            (-0.080, 0.066, 0.080, -0.006),
+            (-0.180, 0.067, 0.082, -0.008),
+            (-0.280, 0.056, 0.068, -0.004),
+            (-0.360, 0.048, 0.057, 0.0),
+            (-0.405, 0.045, 0.052, 0.004),
+        ]
+        A(build_vertical('shin_' + sfx, 'pants', 'shin' + sfx, shin_keys, power=2.8, N=16, sub=2), 'shin' + sfx)
+        boot_collar = [
+            (-0.380, 0.048, 0.056, 0.004),
+            (-0.425, 0.055, 0.066, 0.010),
+            (-0.462, 0.052, 0.066, 0.012),
+        ]
+        A(build_vertical('boot_collar_' + sfx, 'shoes', 'shin' + sfx, boot_collar, power=2.8, N=14, sub=1), 'shin' + sfx)
+        A(ellipsoid('shoe_upper_' + sfx, 'shoes', (0, 0.062, -0.451), (0.054, 0.146, 0.056), segs=14, rings=9), 'shin' + sfx)
+        A(ellipsoid('toe_cap_' + sfx, 'shoes', (0, 0.150, -0.460), (0.055, 0.078, 0.045), segs=12, rings=7), 'shin' + sfx)
+        A(ellipsoid('heel_counter_' + sfx, 'shoes', (0, -0.060, -0.452), (0.052, 0.070, 0.056), segs=12, rings=7), 'shin' + sfx)
+        A(box('shoe_sole_' + sfx, 'trim', (0, 0.052, -0.487), (0.112, 0.310, 0.026), bevel=0.022, seg=2), 'shin' + sfx)
+        A(box('shoe_tongue_' + sfx, 'trim', (0, 0.032, -0.401), (0.052, 0.094, 0.018), bevel=0.012, seg=1), 'shin' + sfx)
+        for ly in (0.020, 0.060, 0.100):
+            A(box('lace_' + sfx, 'trim', (0, ly, -0.396), (0.070, 0.013, 0.007), bevel=0.004, seg=1), 'shin' + sfx)
+
+    # ---------------- arms (upperArm + foreArm bones with sleeve, cuff, hand, fingers) ----------------
+    for side, sfx in ((1, 'L'), (-1, 'R')):
+        upper_keys = [
+            (0.050, 0.046, 0.062, 0.0),
+            (0.022, 0.061, 0.077, 0.0),
+            (0.000, 0.070, 0.084, 0.0),
+            (-0.060, 0.070, 0.082, 0.0),
+            (-0.140, 0.064, 0.074, 0.0),
+            (-0.220, 0.058, 0.066, 0.0),
+            (-0.270, 0.054, 0.060, 0.0),
+            (-0.295, 0.052, 0.057, 0.0),
+        ]
+        A(build_vertical('upper_arm_' + sfx, 'jacket', 'upperArm' + sfx, upper_keys, power=2.5, N=16, sub=2), 'upperArm' + sfx)
+        if side == 1:
+            A(box('sleeve_pocket', 'trim', (0.058, 0.020, -0.135),
+                  (0.022, 0.070, 0.090), bevel=0.010, seg=1), 'upperArmL')
+        fore_keys = [
+            (0.022, 0.052, 0.058, 0.0),
+            (0.000, 0.054, 0.060, 0.0),
+            (-0.080, 0.050, 0.056, 0.0),
+            (-0.180, 0.045, 0.050, 0.0),
+            (-0.240, 0.043, 0.048, 0.0),
+            (-0.265, 0.042, 0.046, 0.0),
+        ]
+        A(build_vertical('forearm_sleeve_' + sfx, 'jacket', 'foreArm' + sfx, fore_keys, power=2.5, N=16, sub=2), 'foreArm' + sfx)
+        cuff_keys = [
+            (-0.238, 0.045, 0.050, 0.0),
+            (-0.250, 0.044, 0.049, 0.0),
+            (-0.268, 0.042, 0.046, 0.0),
+        ]
+        A(build_vertical('cuff_' + sfx, 'trim', 'foreArm' + sfx, cuff_keys, power=2.5, N=16, sub=1), 'foreArm' + sfx)
+        A(ellipsoid('palm_' + sfx, 'skin', (0, 0.006, -0.306), (0.043, 0.031, 0.071), segs=14, rings=9), 'foreArm' + sfx)
+        A(ellipsoid('knuckles_' + sfx, 'skin', (0, 0.010, -0.352), (0.040, 0.026, 0.038), segs=12, rings=7), 'foreArm' + sfx)
+        for fx in (-0.030, -0.010, 0.010, 0.030):
+            A(ellipsoid('finger_' + sfx, 'skin', (fx, 0.010, -0.380), (0.0095, 0.013, 0.032), segs=8, rings=6), 'foreArm' + sfx)
+        A(ellipsoid('thumb_' + sfx, 'skin', (-side * 0.038, 0.034, -0.298),
+                    (0.017, 0.020, 0.042), segs=10, rings=6, rot_x=0.35), 'foreArm' + sfx)
+
+    # ---------------- rifle (bone gun, local origin = right hand grip, +Y = muzzle) ----------------
+    A(box('receiver', 'gunmetal', (0, 0.070, 0.078), (0.056, 0.360, 0.092), bevel=0.022, seg=2), 'gun')
+    A(box('receiver_rail', 'trim', (0, 0.100, 0.128), (0.028, 0.420, 0.014), bevel=0.006, seg=1), 'gun')
+    A(box('handguard', 'trim', (0, 0.325, 0.074), (0.050, 0.190, 0.064), bevel=0.018, seg=2), 'gun')
+    A(box('handguard_rail', 'trim', (0, 0.330, 0.111), (0.026, 0.170, 0.012), bevel=0.005, seg=1), 'gun')
+    A(cyl('barrel', 'gunmetal', (0, 0.555, 0.078), 0.014, 0.280, axis='Y', segments=14, bevel=0.004), 'gun')
+    A(box('gas_block', 'gunmetal', (0, 0.505, 0.092), (0.032, 0.030, 0.056), bevel=0.008, seg=1), 'gun')
+    A(cyl('muzzle', 'gunmetal', (0, 0.715, 0.078), 0.024, 0.072, axis='Y', segments=16, bevel=0.008), 'gun')
+    A(cyl('muzzle_ring', 'gunmetal', (0, 0.700, 0.078), 0.027, 0.024, axis='Y', segments=16, bevel=0.006), 'gun')
+    A(box('optic_base', 'trim', (0, 0.085, 0.142), (0.044, 0.110, 0.035), bevel=0.012, seg=1), 'gun')
+    A(box('optic', 'gunmetal', (0, 0.100, 0.166), (0.046, 0.095, 0.046), bevel=0.020, seg=2), 'gun')
+    A(box('optic_lens', 'glass', (0, 0.150, 0.166), (0.034, 0.008, 0.034), bevel=0.012, seg=1), 'gun')
+    A(box('grip', 'trim', (0, -0.004, -0.048), (0.038, 0.050, 0.118), bevel=0.016, seg=2,
+          rot=Matrix.Rotation(math.radians(-18), 3, 'X')), 'gun')
+    A(box('trigger_guard', 'gunmetal', (0, 0.054, -0.024), (0.014, 0.086, 0.012), bevel=0.004, seg=1), 'gun')
+    A(box('trigger', 'gunmetal', (0, 0.046, 0.002), (0.010, 0.016, 0.034), bevel=0.004, seg=1,
+          rot=Matrix.Rotation(math.radians(12), 3, 'X')), 'gun')
+    A(box('magazine', 'gunmetal', (0, 0.138, -0.062), (0.036, 0.076, 0.180), bevel=0.014, seg=2,
+          rot=Matrix.Rotation(math.radians(12), 3, 'X')), 'gun')
+    A(cyl('stock_tube', 'gunmetal', (0, -0.185, 0.086), 0.019, 0.140, axis='Y', segments=14, bevel=0.005), 'gun')
+    A(box('stock', 'trim', (0, -0.275, 0.080), (0.046, 0.150, 0.100), bevel=0.025, seg=2), 'gun')
+    A(box('buttpad', 'trim', (0, -0.360, 0.078), (0.050, 0.026, 0.112), bevel=0.012, seg=2), 'gun')
+    A(box('charging_handle', 'gunmetal', (0.036, 0.125, 0.100), (0.024, 0.050, 0.018), bevel=0.006, seg=1), 'gun')
+
+    return O
+
+
 # ------------------------------------------------------------------ landmark tower (Blender hero building)
 def build_landmark():
     O = []
@@ -760,6 +1010,72 @@ def export_model(name, objs):
     return parts
 
 
+def export_character(name, objs):
+    """Group character meshes by animation bone then material (bone -> material -> mesh)."""
+    deps = bpy.context.evaluated_depsgraph_get()
+    out = {}
+    vmaps = {}
+    for obj in objs:
+        bone = obj.get('bone', 'torso')
+        ev = obj.evaluated_get(deps)
+        me = ev.to_mesh()
+        me.calc_loop_triangles()
+        try:
+            cn = me.corner_normals
+        except Exception:
+            cn = None
+        slot_names = []
+        try:
+            slot_names = [m.name if m is not None else '' for m in ev.data.materials]
+        except Exception:
+            slot_names = []
+        base_part = obj.get('part', 'trim')
+        mat = ev.matrix_world
+        nmat = mat.to_3x3().inverted().transposed()
+        for tri in me.loop_triangles:
+            if slot_names and 0 <= tri.material_index < len(slot_names) and slot_names[tri.material_index]:
+                part = slot_names[tri.material_index]
+            else:
+                part = base_part
+            bone_parts = out.setdefault(bone, {})
+            part_data = bone_parts.setdefault(part, {'p': [], 'n': [], 'u': [], 'i': []})
+            vmap = vmaps.setdefault((bone, part), {})
+            P, N, U, I = part_data['p'], part_data['n'], part_data['u'], part_data['i']
+            ids = []
+            for li in tri.loops:
+                v = me.vertices[me.loops[li].vertex_index]
+                co = mat @ v.co
+                if cn is not None:
+                    n = nmat @ cn[li].vector
+                else:
+                    n = nmat @ tri.normal
+                n.normalize()
+                gx, gy, gz = co.x, co.z, co.y
+                nx, ny, nz = n.x, n.z, n.y
+                gx, gy, gz = round(gx, 3), round(gy, 3), round(gz, 3)
+                nx, ny, nz = round(nx, 3), round(ny, 3), round(nz, 3)
+                ax, ay, az = abs(nx), abs(ny), abs(nz)
+                if ay >= ax and ay >= az:
+                    u, vv = gx, gz
+                elif ax >= az:
+                    u, vv = gz, gy
+                else:
+                    u, vv = gx, gy
+                u, vv = round(u * 0.5, 2), round(vv * 0.5, 2)
+                key = (gx, gy, gz, nx, ny, nz, u, vv)
+                idx = vmap.get(key)
+                if idx is None:
+                    idx = len(P) // 3
+                    vmap[key] = idx
+                    P.extend((gx, gy, gz))
+                    N.extend((nx, ny, nz))
+                    U.extend((u, vv))
+                ids.append(idx)
+            I.extend((ids[0], ids[2], ids[1]))
+        ev.to_mesh_clear()
+    return out
+
+
 def main():
     clear_scene()
     models = {}
@@ -768,15 +1084,25 @@ def main():
     models['sports'] = export_model('sports', build_sports())
     models['van'] = export_model('van', build_van())
     models['landmark'] = export_model('landmark', build_landmark())
+    models['character'] = export_character('character', build_character())
 
     stats = {}
     for name, parts in models.items():
-        v = sum(len(d['p']) // 3 for d in parts.values())
-        t = sum(len(d['i']) // 3 for d in parts.values())
-        stats[name] = {'parts': sorted(parts.keys()), 'verts': v, 'tris': t}
+        if name == 'character':
+            flat = [d for bp in parts.values() for d in bp.values()]
+            stats[name] = {
+                'bones': sorted(parts.keys()),
+                'parts': sorted({m for bp in parts.values() for m in bp.keys()}),
+                'verts': sum(len(d['p']) // 3 for d in flat),
+                'tris': sum(len(d['i']) // 3 for d in flat)
+            }
+        else:
+            v = sum(len(d['p']) // 3 for d in parts.values())
+            t = sum(len(d['i']) // 3 for d in parts.values())
+            stats[name] = {'parts': sorted(parts.keys()), 'verts': v, 'tris': t}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w') as f:
-        f.write('/* Generated by tools/build_models.py using Blender 4.5 — vehicle & landmark meshes */\n')
+        f.write('/* Generated by tools/build_models.py using Blender 4.5 — vehicle, character & landmark meshes */\n')
         f.write('window.BLENDER_MODELS = ')
         json.dump(models, f, separators=(',', ':'))
         f.write(';\n')
