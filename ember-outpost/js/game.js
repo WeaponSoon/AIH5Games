@@ -48,6 +48,8 @@
         mistDensity: 0.03, mistHeight: 0.4, mistThickness: 1.6,
         sunStrength: 3.0, ambientStrength: 0.32
       };
+      // SSAO parameters (half-res hemisphere sampling + bilateral blur)
+      this.ao = { radius: 1.0, bias: 0.028, strength: 2.0 };
 
       // --- mobile / touch detection ---
       const params = new URLSearchParams(location.search);
@@ -2051,7 +2053,10 @@
         fogMistHeight: this.fog.mistHeight,
         fogMistThickness: this.fog.mistThickness,
         fogSunStrength: this.fog.sunStrength,
-        fogAmbientStrength: this.fog.ambientStrength
+        fogAmbientStrength: this.fog.ambientStrength,
+        aoRadius: this.ao.radius,
+        aoBias: this.ao.bias,
+        aoStrength: this.ao.strength
       };
       if (this.renderer) this.renderer.render(frame);
       this._lastCamera = camera;

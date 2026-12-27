@@ -7,6 +7,24 @@
   const SKY_W = 512, SKY_H = 256;
   const CASCADE_SPLIT = [9.3, 20.6, 44.2, 140.0];
 
+  /* 16 hemisphere samples (tangent-space, denser near the origin) for SSAO */
+  function buildAOKernel() {
+    let s = 0x9e3779b9 >>> 0;
+    const rnd = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    const k = new Float32Array(16 * 3);
+    for (let i = 0; i < 16; i++) {
+      let x = rnd() * 2 - 1, y = rnd() * 2 - 1, z = 0.15 + rnd() * 0.85;
+      const l = Math.hypot(x, y, z) || 1;
+      x /= l; y /= l; z /= l;
+      const scale = 0.12 + 0.88 * Math.pow((i + 1) / 16, 2);
+      k[i * 3] = x * scale; k[i * 3 + 1] = y * scale; k[i * 3 + 2] = z * scale;
+    }
+    return k;
+  }
+
   class Renderer {
     constructor(canvas) {
       this.canvas = canvas;
@@ -42,6 +60,8 @@
         skyLUT: new GL.Program(gl, S.skyLUT.vs, S.skyLUT.fs, 'skyLUT'),
         shadow: new GL.Program(gl, S.shadow.vs, S.shadow.fs, 'shadow'),
         gbuffer: new GL.Program(gl, S.gbuffer.vs, S.gbuffer.fs, 'gbuffer'),
+        ao: new GL.Program(gl, S.ao.vs, S.ao.fs, 'ao'),
+        aoBlur: new GL.Program(gl, S.aoBlur.vs, S.aoBlur.fs, 'aoBlur'),
         lighting: new GL.Program(gl, S.lighting.vs, S.lighting.fs, 'lighting'),
         ssr: new GL.Program(gl, S.ssr.vs, S.ssr.fs, 'ssr'),
         fog: new GL.Program(gl, S.fog.vs, S.fog.fs, 'fog'),
@@ -93,6 +113,10 @@
       this.lightColor = new Float32Array(16 * 3);
       this.lightRadius = new Float32Array(16);
       this.lightCount = 0;
+
+      // SSAO parameters + hemisphere kernel
+      this.aoKernel = buildAOKernel();
+      this.aoParams = { radius: 1.0, bias: 0.028, strength: 2.0 };
 
       // fog in-scattering lamps (static local lights, up to 4)
       this.fogLightPos = new Float32Array(4 * 3);
@@ -220,6 +244,12 @@
       const fogTex = this._colorTarget(fw, fh);
       const fogFBO = this._fbo([fogTex], null);
 
+      // half-res SSAO ping-pong targets (aoA holds the final blurred AO)
+      const aoA = this._colorTarget(fw, fh);
+      const aoB = this._colorTarget(fw, fh);
+      const aoAFBO = this._fbo([aoA], null);
+      const aoBFBO = this._fbo([aoB], null);
+
       const hw = Math.max(1, Math.floor(w / 2)), hh = Math.max(1, Math.floor(h / 2));
       const qw = Math.max(1, Math.floor(w / 4)), qh = Math.max(1, Math.floor(h / 4));
       const halfA = this._colorTarget(hw, hh), halfB = this._colorTarget(hw, hh);
@@ -238,7 +268,7 @@
         gAlbedo, gNormal, gEmissive, gDepth, gbufFBO,
         litTex, litFBO, ssrTex, ssrFBO,
         compositeTex, compositeFBO,
-        fogTex, fogFBO, halfA, halfB, halfAFBO, halfBFBO,
+        fogTex, fogFBO, aoA, aoB, aoAFBO, aoBFBO, halfA, halfB, halfAFBO, halfBFBO,
         quarterA, quarterB, quarterAFBO, quarterBFBO,
         ldrTex, ldrFBO
       };
@@ -470,6 +500,39 @@
         }
       }
 
+      /* ---------- 2.5 SSAO (half res) + bilateral blur ---------- */
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(false);
+      gl.disable(gl.BLEND);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.aoAFBO);
+      gl.viewport(0, 0, T.fw, T.fh);
+      const aoP = this.prog.ao.use();
+      aoP.bindTexAt(0, 'uDepthTex', T.gDepth);
+      aoP.bindTexAt(1, 'uNormalTex', T.gNormal);
+      aoP.m4('uProj', camera.proj);
+      aoP.m4('uInvProj', camera.invProj);
+      aoP.m4('uView', camera.view);
+      aoP.v3v('uAOKernel[0]', this.aoKernel);
+      aoP.f('uAORadius', frame.aoRadius !== undefined ? frame.aoRadius : this.aoParams.radius);
+      aoP.f('uAOBias', frame.aoBias !== undefined ? frame.aoBias : this.aoParams.bias);
+      aoP.f('uAOStrength', frame.aoStrength !== undefined ? frame.aoStrength : this.aoParams.strength);
+      this._fullscreen();
+      const blurAO = (srcTex, dstFBO, dx, dy) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dstFBO);
+        gl.viewport(0, 0, T.fw, T.fh);
+        const p = this.prog.aoBlur.use();
+        p.bindTexAt(0, 'uAOTex', srcTex);
+        p.bindTexAt(1, 'uDepthTex', T.gDepth);
+        p.v2('uBlurDir', dx / T.fw, dy / T.fh);
+        this._fullscreen();
+      };
+      // two separable passes (effective 9x9 footprint) to remove hemisphere sampling noise
+      blurAO(T.aoA, T.aoBFBO, 1, 0);
+      blurAO(T.aoB, T.aoAFBO, 0, 1);
+      blurAO(T.aoA, T.aoBFBO, 1, 0);
+      blurAO(T.aoB, T.aoAFBO, 0, 1);
+
       /* ---------- 3. Deferred PBR lighting (+ sky) ---------- */
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.litFBO);
       gl.viewport(0, 0, w, h);
@@ -482,6 +545,8 @@
       lP.bindTexAt(2, 'uGEmissive', T.gEmissive);
       lP.bindTexAt(3, 'uGDepth', T.gDepth);
       lP.bindTexAt(4, 'uSkyLUT', this.skyLUT);
+      lP.bindTexAt(9, 'uAOTex', T.aoA);
+      lP.v2('uAOSize', T.fw, T.fh);
       lP.m4('uInvViewProj', invViewProj);
       lP.v3('uCamPos', camera.pos);
       lP.v3('uSunColor', this.scene.sunColor);
@@ -500,6 +565,7 @@
       sP.bindTexAt(2, 'uNormalTex', T.gNormal);
       sP.bindTexAt(3, 'uAlbedoTex', T.gAlbedo);
       sP.bindTexAt(4, 'uSkyLUT', this.skyLUT);
+      sP.bindTexAt(5, 'uAOTex', T.aoA);
       sP.m4('uProj', camera.proj);
       sP.m4('uInvProj', camera.invProj);
       sP.m4('uView', camera.view);

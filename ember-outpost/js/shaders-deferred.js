@@ -102,6 +102,96 @@ void main() {
 `
   };
 
+  /* ---------------- SSAO: half-res hemisphere sampling on view-space depth + normals ---------------- */
+  S.ao = {
+    vs: S.fullscreenVS,
+    fs: H + `
+in vec2 vUV;
+uniform sampler2D uDepthTex;
+uniform sampler2D uNormalTex;
+uniform mat4 uProj;
+uniform mat4 uInvProj;
+uniform mat4 uView;
+uniform vec3 uAOKernel[16];
+uniform float uAORadius;
+uniform float uAOBias;
+uniform float uAOStrength;
+out vec4 oColor;
+const float AO_TWO_PI = 6.28318530718;
+
+void main() {
+  float depth = texture(uDepthTex, vUV).r;
+  if (depth >= 0.99999) { oColor = vec4(1.0, 1.0, 1.0, 1.0); return; }
+
+  vec4 hp = uInvProj * vec4(vUV * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec3 P = hp.xyz / hp.w;                       // view-space position
+  vec3 N = normalize(mat3(uView) * texture(uNormalTex, vUV).rgb);
+
+  // per-pixel white-noise rotation hides banding; the bilateral blur cleans it up
+  float rndAngle = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  float phi = rndAngle * AO_TWO_PI;
+  vec3 rnd = vec3(cos(phi), sin(phi), 0.0);
+  vec3 T = rnd - N * dot(rnd, N);
+  if (dot(T, T) < 1e-6) {
+    rnd = vec3(0.0, 1.0, 0.0);
+    T = rnd - N * dot(rnd, N);
+  }
+  T = normalize(T);
+  vec3 B = cross(N, T);
+  mat3 TBN = mat3(T, B, N);
+
+  float occ = 0.0;
+  for (int i = 0; i < 16; i++) {
+    vec3 samplePos = P + TBN * uAOKernel[i] * uAORadius;
+    vec4 clip = uProj * vec4(samplePos, 1.0);
+    if (clip.w <= 0.0) continue;
+    vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
+    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+    float sd = texture(uDepthTex, suv).r;
+    if (sd >= 0.99999) continue;
+    vec4 sp = uInvProj * vec4(suv * 2.0 - 1.0, sd * 2.0 - 1.0, 1.0);
+    sp /= sp.w;
+    // view z is negative: sp.z > samplePos.z means the scene surface sits in front of the sample point
+    float diff = sp.z - samplePos.z;
+    if (diff > uAOBias) {
+      float range = smoothstep(0.0, 1.0, uAORadius / max(abs(P.z - sp.z), 1e-4));
+      occ += range;
+    }
+  }
+  float ao = 1.0 - (occ / 16.0) * uAOStrength;
+  oColor = vec4(clamp(ao, 0.0, 1.0), 0.0, 0.0, 1.0);
+}
+`
+  };
+
+  /* ---------------- AO bilateral separable blur (half res) ---------------- */
+  S.aoBlur = {
+    vs: S.fullscreenVS,
+    fs: H + `
+in vec2 vUV;
+uniform sampler2D uAOTex;
+uniform sampler2D uDepthTex;
+uniform vec2 uBlurDir;
+out vec4 oColor;
+void main() {
+  float dC = texture(uDepthTex, vUV).r;
+  float sum = 0.0;
+  float wsum = 0.0;
+  for (int i = -2; i <= 2; i++) {
+    vec2 uv = clamp(vUV + uBlurDir * float(i), vec2(0.0005), vec2(0.9995));
+    float a = texture(uAOTex, uv).r;
+    float d = texture(uDepthTex, uv).r;
+    // gaussian-like spatial weight * depth-similarity weight (no bleeding across silhouettes)
+    float w = (1.0 - abs(float(i)) * 0.3) * exp(-abs(d - dC) * 900.0);
+    sum += a * w;
+    wsum += w;
+  }
+  float ao = wsum > 1e-5 ? sum / wsum : texture(uAOTex, vUV).r;
+  oColor = vec4(ao, 0.0, 0.0, 1.0);
+}
+`
+  };
+
   /* ---------------- Deferred lighting ---------------- */
   S.lighting = {
     vs: S.fullscreenVS,
@@ -112,6 +202,8 @@ uniform sampler2D uGNormal;
 uniform sampler2D uGEmissive;
 uniform sampler2D uGDepth;
 uniform sampler2D uSkyLUT;
+uniform sampler2D uAOTex;
+uniform vec2 uAOSize;
 uniform mat4 uInvViewProj;
 uniform vec3 uCamPos;
 uniform vec3 uSunColor;
@@ -122,6 +214,30 @@ uniform vec3 uLightPos[16];
 uniform vec3 uLightColor[16];
 uniform float uLightRadius[16];
 out vec4 oColor;
+
+// depth-aware upsample of the half-res blurred AO buffer (keeps silhouettes clean)
+float sampleAO(vec2 uv, float depth) {
+  vec2 st = uv * uAOSize - 0.5;
+  vec2 base = floor(st);
+  vec2 f = st - base;
+  vec2 lo = vec2(0.5) / uAOSize;
+  vec2 hi = vec2(1.0) - lo;
+  float sum = 0.0;
+  float wsum = 0.0;
+  for (int y = 0; y < 2; y++) {
+    for (int x = 0; x < 2; x++) {
+      vec2 cuv = clamp((base + vec2(float(x), float(y)) + 0.5) / uAOSize, lo, hi);
+      float dN = texture(uGDepth, cuv).r;
+      float depthW = exp(-abs(dN - depth) * 600.0) + 1e-4;
+      float bx = x == 0 ? 1.0 - f.x : f.x;
+      float by = y == 0 ? 1.0 - f.y : f.y;
+      float w = depthW * bx * by;
+      sum += texture(uAOTex, cuv).r * w;
+      wsum += w;
+    }
+  }
+  return sum / max(wsum, 1e-5);
+}
 
 void main() {
   float depth = texture(uGDepth, vUV).r;
@@ -149,14 +265,17 @@ void main() {
   float metal = clamp(gA.a, 0.0, 1.0);
   vec3 N = normalize(gN.rgb);
   float rough = clamp(gN.a, 0.03, 1.0);
+  float ao = sampleAO(vUV, depth);
 
   vec3 color = vec3(0.0);
 
-  // sun (CSM shadowed)
+  // sun (CSM shadowed) — CSM handles the real shadow, AO adds a subtle contact/crevice term
   float shadow = computeShadow(worldPos, N);
-  color += directLightBRDF(N, V, uSunDir, albedo, metal, rough) * uSunColor * shadow;
+  float sunAO = mix(1.0, ao, 0.35);
+  color += directLightBRDF(N, V, uSunDir, albedo, metal, rough) * uSunColor * shadow * sunAO;
 
-  // dynamic point lights
+  // dynamic point lights (partial AO adds grounding since these lights have no shadow maps)
+  float pointAO = mix(1.0, ao, 0.75);
   for (int i = 0; i < 16; i++) {
     if (i >= uLightCount) break;
     vec3 lv = uLightPos[i] - worldPos;
@@ -164,13 +283,13 @@ void main() {
     float dist = sqrt(d2);
     vec3 L = lv / max(dist, 1e-4);
     float att = pointAttenuation(dist, uLightRadius[i]);
-    color += directLightBRDF(N, V, L, albedo, metal, rough) * uLightColor[i] * att;
+    color += directLightBRDF(N, V, L, albedo, metal, rough) * uLightColor[i] * att * pointAO;
   }
 
-  // ambient diffuse from pre-integrated sky (blurred LUT)
+  // ambient diffuse from pre-integrated sky (blurred LUT), occluded by SSAO
   vec3 ambDir = normalize(N + vec3(0.0, 0.35, 0.0));
   vec3 skyAmb = textureLod(uSkyLUT, dirToSkyUV(ambDir), 7.0).rgb;
-  color += albedo * (1.0 - metal) * skyAmb * uAmbientColor;
+  color += albedo * (1.0 - metal) * skyAmb * uAmbientColor * ao;
 
   color += gE.rgb;
   oColor = vec4(color, 1.0);
@@ -188,6 +307,7 @@ uniform sampler2D uDepthTex;
 uniform sampler2D uNormalTex;
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uSkyLUT;
+uniform sampler2D uAOTex;
 uniform mat4 uProj;
 uniform mat4 uInvProj;
 uniform mat4 uInvView;
@@ -287,8 +407,9 @@ void main() {
     }
   }
 
-  vec3 refl = reflColor * specWeight;
-  // keep a little sky light leak so mirrored blacks never go fully dead in occluded areas
+  // specular occlusion: crevices receive less environment reflection
+  float ao = texture(uAOTex, vUV).r;
+  vec3 refl = reflColor * specWeight * mix(1.0, ao, 0.85);
   oColor = vec4(lit.rgb + refl, 1.0);
 }
 `
