@@ -2,9 +2,18 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05070c" />
   <meta name="description" content="余烬前哨 — WebGL2 延迟渲染、PBR、SSR、CSM 与体积光雾的 3A 风格 H5 第一人称射击游戏。" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="screen-orientation" content="landscape" />
+  <meta name="x5-orientation" content="landscape" />
+  <meta name="full-screen" content="yes" />
+  <meta name="x5-fullscreen" content="true" />
+  <meta name="browsermode" content="application" />
+  <meta name="x5-page-mode" content="app" />
   <title>余烬前哨 · EMBER OUTPOST — H5 FPS</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>" />
   <link rel="stylesheet" href="style.css" />
@@ -12,7 +21,7 @@
 <body>
   <canvas id="game" aria-label="余烬前哨 游戏画面"></canvas>
 
-  <div id="hud" class="hidden" aria-hidden="true">
+  <div id="hud" class="hidden">
     <div id="damageVignette"></div>
 
     <div class="hud-top">
@@ -63,10 +72,36 @@
     </div>
 
     <div id="hudHint">左键 射击 · 右键 机瞄 · R 换弹 · Shift 冲刺 · Space 跳跃 · Esc 暂停</div>
+
+    <!-- 触屏操作层（仅触屏设备显示） -->
+    <div id="touchUI">
+      <div id="joyZone" aria-label="移动摇杆">
+        <div id="joyBase">
+          <i class="joy-ring"></i>
+          <i id="joyKnob"></i>
+        </div>
+        <span class="joy-label">移 动</span>
+      </div>
+      <button id="btnPause" class="tbtn pause" type="button" aria-label="暂停">❚❚</button>
+      <div id="touchActions">
+        <button id="btnFire" class="tbtn fire" type="button" aria-label="开火">开火</button>
+        <button id="btnAds" class="tbtn ads" type="button" aria-label="机瞄">瞄准</button>
+        <button id="btnReload" class="tbtn small" type="button" aria-label="换弹">换弹</button>
+        <button id="btnJump" class="tbtn small" type="button" aria-label="跳跃">跳跃</button>
+      </div>
+    </div>
   </div>
 
   <div id="overlay" style="display:none">
     <div id="overlayContent"></div>
+  </div>
+
+  <div id="rotateOverlay" aria-hidden="true">
+    <div class="rotate-card">
+      <div class="rotate-icon">📱</div>
+      <div class="rotate-title">请横屏游玩</div>
+      <div class="rotate-sub">将手机旋转至横向，即可自动回到战斗</div>
+    </div>
   </div>
 
   <div id="boot">

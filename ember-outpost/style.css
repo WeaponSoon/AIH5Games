@@ -14,6 +14,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #04060b;
   color: #eef2f8;
   font-family: var(--font);
@@ -36,6 +37,8 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   display: block;
   background: #04060b;
   outline: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
 /* ================= Boot / loading ================= */
@@ -533,6 +536,277 @@ kbd {
   .feature-chips { margin-top: 12px; }
   .quality-row { margin-top: 14px; }
 }
+
+/* ================= Touch / mobile controls ================= */
+#touchUI { display: none; }
+.touch-mode #touchUI { display: block; }
+
+.touch-mode, .touch-mode body { -webkit-touch-callout: none; }
+
+#joyZone {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  width: 168px;
+  height: 174px;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 4;
+}
+#joyBase {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 134px;
+  height: 134px;
+  margin: -71px 0 0 -67px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, .11), rgba(10, 15, 26, .4) 72%);
+  border: 1.5px solid rgba(255, 255, 255, .22);
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, .45), 0 8px 24px rgba(0, 0, 0, .35);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.joy-ring {
+  position: absolute;
+  inset: 26px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, .18);
+  pointer-events: none;
+}
+#joyKnob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  margin: -29px 0 0 -29px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, rgba(255, 238, 210, .96), rgba(255, 162, 82, .9) 56%, rgba(158, 78, 30, .92));
+  border: 1px solid rgba(255, 255, 255, .5);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .45), 0 0 18px rgba(255, 150, 70, .35);
+  will-change: transform;
+  pointer-events: none;
+}
+.joy-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: .24em;
+  color: rgba(255, 255, 255, .5);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .8);
+}
+
+#btnPause {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, .85);
+  background: rgba(9, 14, 24, .55);
+  border: 1px solid rgba(255, 255, 255, .2);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 5;
+}
+
+#touchActions {
+  position: absolute;
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  width: 208px;
+  height: 186px;
+  pointer-events: none;
+  z-index: 4;
+}
+.tbtn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+  border: 1px solid rgba(255, 255, 255, .28);
+  background: radial-gradient(circle at 40% 30%, rgba(255, 255, 255, .17), rgba(10, 15, 26, .52) 75%);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .2);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform .08s ease, filter .08s ease, background .12s ease;
+}
+.tbtn:active, .tbtn.active { transform: scale(.93); filter: brightness(1.28); }
+#btnFire {
+  right: 0;
+  bottom: 0;
+  width: 90px;
+  height: 90px;
+  font-size: 16.5px;
+  letter-spacing: .1em;
+  background: radial-gradient(circle at 38% 28%, rgba(255, 214, 158, .58), rgba(255, 122, 52, .58) 62%, rgba(150, 62, 22, .62));
+  border-color: rgba(255, 194, 126, .62);
+  box-shadow: 0 8px 26px rgba(255, 110, 40, .38), inset 0 1px 0 rgba(255, 255, 255, .32);
+}
+#btnAds {
+  right: 96px;
+  bottom: 12px;
+  width: 64px;
+  height: 64px;
+  border-color: rgba(120, 225, 255, .46);
+  color: #dff8ff;
+}
+#btnAds.active {
+  background: radial-gradient(circle at 38% 28%, rgba(170, 244, 255, .55), rgba(40, 142, 202, .6) 66%, rgba(18, 70, 110, .68));
+  border-color: rgba(150, 235, 255, .8);
+  box-shadow: 0 0 22px rgba(80, 200, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+#btnReload { right: 104px; bottom: 86px; width: 56px; height: 56px; font-size: 12px; }
+#btnJump { right: 26px; bottom: 102px; width: 56px; height: 56px; font-size: 12px; }
+
+/* touch-mode HUD layout: free the bottom corners for the touch controls */
+.touch-mode .hud-top {
+  top: calc(8px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  right: calc(10px + env(safe-area-inset-right));
+}
+.touch-mode .hud-panel { padding: 7px 10px 8px; }
+.touch-mode .obj { min-width: 138px; padding-left: 11px; }
+.touch-mode .hud-kicker { margin-bottom: 3px; font-size: 9px; }
+.touch-mode .obj-row { font-size: 10.5px; line-height: 1.5; gap: 10px; }
+.touch-mode .stats { gap: 13px; padding: 7px 10px 7px 12px; }
+.touch-mode .stat { gap: 1px; }
+.touch-mode .stat span { font-size: 8.5px; letter-spacing: .12em; }
+.touch-mode .stat b { font-size: 15px; }
+.touch-mode .hud-bottom { display: contents; }
+.touch-mode .vitals {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left));
+  top: calc(80px + env(safe-area-inset-top));
+  bottom: auto;
+  width: 164px;
+  padding: 7px 9px;
+  gap: 5px;
+  z-index: 3;
+}
+.touch-mode .vital-row { gap: 6px; }
+.touch-mode .vital-icon { width: 13px; font-size: 11px; }
+.touch-mode .vital-row b { width: 25px; font-size: 12px; }
+.touch-mode .bar { height: 6px; }
+.touch-mode .ammo-block {
+  position: absolute;
+  right: calc(10px + env(safe-area-inset-right));
+  top: calc(76px + env(safe-area-inset-top));
+  bottom: auto;
+  min-width: 104px;
+  padding: 6px 9px 5px 12px;
+  z-index: 3;
+}
+.touch-mode .weapon-name { font-size: 8.5px; letter-spacing: .08em; margin-bottom: 0; }
+.touch-mode #ammoNum { font-size: 31px; }
+.touch-mode .ammo-res { font-size: 12px; }
+.touch-mode .reload-hint { height: 12px; font-size: 9.5px; }
+.touch-mode #killFeed {
+  top: calc(142px + env(safe-area-inset-top));
+  right: calc(10px + env(safe-area-inset-right));
+}
+.touch-mode .kf-item { padding: 4px 8px; font-size: 10.5px; }
+.touch-mode #hudHint { display: none; }
+.touch-mode #waveBanner { top: 20%; }
+.touch-mode .wb-kicker { font-size: 10px; margin-bottom: 4px; }
+.touch-mode .wb-title { font-size: clamp(17px, 3.6vw, 26px); }
+.touch-mode #waveBanner::before { margin-bottom: 8px; }
+.touch-mode #waveBanner::after { margin-top: 8px; }
+
+/* Mobile overlay / menu tweaks */
+.touch-mode .controls-grid { grid-template-columns: repeat(4, 1fr); gap: 8px 8px; }
+.touch-mode .controls-grid > div { font-size: 11px; }
+.touch-mode .controls-grid kbd { height: 22px; padding: 0 6px; font-size: 10px; min-width: 22px; }
+.touch-mode .ov-foot { margin-top: 14px; }
+.touch-mode #overlay { padding: 10px; }
+.touch-mode .ov-panel { padding: 18px 20px 16px; }
+.touch-mode .ov-title { font-size: clamp(34px, 8vh, 52px); }
+.touch-mode .ov-sub { margin-top: 5px; font-size: 9.5px; }
+.touch-mode .ov-kicker { margin-bottom: 7px; font-size: 9.5px; }
+.touch-mode .ov-desc { margin-top: 8px; font-size: 12.5px; line-height: 1.65; }
+.touch-mode .feature-chips { margin-top: 9px; gap: 6px; }
+.touch-mode .feature-chips span { font-size: 10px; padding: 3px 8px; }
+.touch-mode .quality-row { margin-top: 10px; font-size: 11.5px; }
+.touch-mode .seg-btn { height: 27px; padding: 0 14px; font-size: 11.5px; }
+.touch-mode .btn-primary { height: 44px; margin-top: 12px; padding: 0 30px; font-size: 14.5px; }
+.touch-mode .controls-grid { margin-top: 11px; padding-top: 10px; gap: 6px 8px; }
+.touch-mode .ov-foot { font-size: 10px; margin-top: 10px; }
+.touch-mode .panel-small .ov-desc { margin-top: 6px; }
+.touch-mode .ov-actions { margin-top: 14px; }
+.touch-mode .ov-actions .btn-primary, .touch-mode .btn-ghost { height: 42px; }
+.touch-mode .stats-grid { margin-top: 12px; gap: 8px; }
+.touch-mode .stats-grid > div { padding: 9px 6px 8px; }
+.touch-mode .stats-grid b { font-size: 18px; }
+
+@media (max-height: 460px) {
+  .touch-mode .feature-chips { display: none; }
+  .touch-mode .ov-title { font-size: clamp(30px, 8.2vh, 42px); }
+  .touch-mode .ov-desc { line-height: 1.5; }
+  .touch-mode .ov-panel { padding-top: 14px; padding-bottom: 12px; }
+  .touch-mode .controls-grid { margin-top: 8px; padding-top: 8px; gap: 4px 8px; }
+  .touch-mode .quality-row { margin-top: 8px; }
+  .touch-mode .btn-primary { margin-top: 10px; }
+}
+@media (max-height: 380px) {
+  .touch-mode .ov-sub { display: none; }
+  .touch-mode .ov-desc { font-size: 11.5px; margin-top: 5px; }
+  .touch-mode .controls-grid { grid-template-columns: repeat(4, 1fr); }
+  .touch-mode .ov-title { font-size: 30px; }
+}
+
+/* ================= Rotate-to-landscape overlay ================= */
+#rotateOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 40%, rgba(24, 20, 32, .97), rgba(4, 6, 11, .99));
+}
+#rotateOverlay.show { display: flex; }
+.rotate-icon {
+  display: inline-block;
+  font-size: 56px;
+  line-height: 1;
+  margin-bottom: 18px;
+  animation: rotateHint 2.1s ease-in-out infinite;
+}
+@keyframes rotateHint {
+  0%, 18% { transform: rotate(0deg); }
+  52%, 82% { transform: rotate(-90deg); }
+  100% { transform: rotate(-90deg); }
+}
+.rotate-title { font-size: 24px; font-weight: 800; letter-spacing: .14em; text-indent: .14em; color: #ffd7a6; }
+.rotate-sub { margin-top: 10px; font-size: 13px; line-height: 1.7; color: #9fb0c8; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

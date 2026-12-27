@@ -36,11 +36,11 @@
       this.state = 'menu';
       this.locked = false;
       this.qualityPreset = 'balanced';
+      let savedQuality = null;
       try {
-        const saved = localStorage.getItem('ember-outpost-quality');
-        if (saved && QUALITY_PRESETS[saved]) this.qualityPreset = saved;
+        savedQuality = localStorage.getItem('ember-outpost-quality');
+        if (savedQuality && QUALITY_PRESETS[savedQuality]) this.qualityPreset = savedQuality;
       } catch (e) {}
-      this.quality = Object.assign({}, QUALITY_PRESETS[this.qualityPreset]);
       this.materials = renderer.materials;
       // volumetric height fog parameters (exponential haze + low mist + shadowed sun scattering)
       this.fog = {
@@ -49,8 +49,25 @@
         sunStrength: 3.0, ambientStrength: 0.32
       };
 
+      // --- mobile / touch detection ---
+      const params = new URLSearchParams(location.search);
+      const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      const smallTouch = (navigator.maxTouchPoints || 0) > 0 &&
+        Math.min(screen.width || 9999, screen.height || 9999) <= 900;
+      this.isTouch = params.get('touch') === '1' || coarse || smallTouch || ('ontouchstart' in window && smallTouch);
+      document.documentElement.classList.toggle('touch-mode', this.isTouch);
+      // mobile devices default to the lighter preset unless the player already picked one
+      if (!savedQuality) this.qualityPreset = this.isTouch ? 'low' : 'balanced';
+      this.quality = Object.assign({}, QUALITY_PRESETS[this.qualityPreset]);
+
       this.keys = {};
       this.input = { fire: false, ads: false };
+      this.touchMove = { active: false, x: 0, y: 0 };
+      this.touchAds = false;
+      this.lookPointer = null;
+      this.joyPointer = null;
+      this.rotateBlocked = false;
+
       this._dom();
       this._buildWeaponMeshes();
       this._buildRobotMeshes();
@@ -59,6 +76,7 @@
       this._initArrays();
       this._initEmbers();
       this._bindEvents();
+      this._bindTouchControls();
       this.resize();
       this._showOverlay('menu');
       window.__game = this;
@@ -93,12 +111,47 @@
         waveTitle: $('waveTitle'),
         killFeed: $('killFeed'),
         damageVignette: $('damageVignette'),
-        hudHint: $('hudHint')
+        hudHint: $('hudHint'),
+        rotateOverlay: $('rotateOverlay'),
+        touchUI: $('touchUI'),
+        joyZone: $('joyZone'),
+        joyBase: $('joyBase'),
+        joyKnob: $('joyKnob'),
+        btnFire: $('btnFire'),
+        btnAds: $('btnAds'),
+        btnReload: $('btnReload'),
+        btnJump: $('btnJump'),
+        btnPause: $('btnPause')
       };
     }
 
     _overlayMenu() {
       const q = this._qualityButtons();
+      const touchControls = `
+          <div class="controls-grid touch-grid">
+            <div><kbd>左摇杆</kbd><span>移动</span></div>
+            <div><kbd>右侧滑动</kbd><span>瞄准</span></div>
+            <div><kbd>开火</kbd><span>按住射击</span></div>
+            <div><kbd>瞄准</kbd><span>切换机瞄</span></div>
+            <div><kbd>换弹</kbd><span>装填弹匣</span></div>
+            <div><kbd>跳跃</kbd><span>起跳</span></div>
+            <div><kbd>推满摇杆</kbd><span>冲刺</span></div>
+            <div><kbd>❚❚</kbd><span>暂停</span></div>
+          </div>`;
+      const desktopControls = `
+          <div class="controls-grid">
+            <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>移动</span></div>
+            <div><kbd>鼠标</kbd><span>瞄准</span></div>
+            <div><kbd>左键</kbd><span>射击</span></div>
+            <div><kbd>右键</kbd><span>机瞄</span></div>
+            <div><kbd>R</kbd><span>换弹</span></div>
+            <div><kbd>Shift</kbd><span>冲刺</span></div>
+            <div><kbd>Space</kbd><span>跳跃</span></div>
+            <div><kbd>Esc</kbd><span>暂停</span></div>
+          </div>`;
+      const foot = this.isTouch
+        ? '进入战场后将自动请求全屏并锁定横屏（视浏览器支持）· 需横屏握持游玩'
+        : '进入战场后鼠标将被锁定 · 按 Esc 暂停 · 建议使用桌面端浏览器游玩';
       return `
         <div class="ov-panel panel-menu">
           <div class="ov-kicker">TACTICAL FPS · WEBGL2</div>
@@ -110,17 +163,8 @@
           </div>
           <div class="quality-row"><span class="qr-label">画质</span><div class="seg">${q}</div></div>
           <button class="btn-primary" data-action="start"><span>进入战场</span><i>→</i></button>
-          <div class="controls-grid">
-            <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>移动</span></div>
-            <div><kbd>鼠标</kbd><span>瞄准</span></div>
-            <div><kbd>左键</kbd><span>射击</span></div>
-            <div><kbd>右键</kbd><span>机瞄</span></div>
-            <div><kbd>R</kbd><span>换弹</span></div>
-            <div><kbd>Shift</kbd><span>冲刺</span></div>
-            <div><kbd>Space</kbd><span>跳跃</span></div>
-            <div><kbd>Esc</kbd><span>暂停</span></div>
-          </div>
-          <p class="ov-foot">进入战场后鼠标将被锁定 · 按 Esc 暂停 · 建议使用桌面端浏览器游玩</p>
+          ${this.isTouch ? touchControls : desktopControls}
+          <p class="ov-foot">${foot}</p>
         </div>`;
     }
 
@@ -141,14 +185,14 @@
           <div class="ov-panel panel-small">
             <div class="ov-kicker">SYSTEM PAUSED</div>
             <h2 class="ov-title2">行动暂停</h2>
-            <p class="ov-desc">鼠标已释放。调整状态后继续战斗。</p>
+            <p class="ov-desc">${this.isTouch ? '战斗已暂停。调整状态后继续战斗。' : '鼠标已释放。调整状态后继续战斗。'}</p>
             <div class="quality-row"><span class="qr-label">画质</span><div class="seg">${this._qualityButtons()}</div></div>
             <div class="ov-actions">
               <button class="btn-primary" data-action="resume"><span>继续战斗</span><i>→</i></button>
               <button class="btn-ghost" data-action="restart">重新部署</button>
               <button class="btn-ghost" data-action="menu">返回大厅</button>
             </div>
-            <p class="ov-foot">点击「继续战斗」重新锁定鼠标</p>
+            <p class="ov-foot">${this.isTouch ? '点击「继续战斗」返回游戏（请保持横屏）' : '点击「继续战斗」重新锁定鼠标'}</p>
           </div>`;
       } else if (kind === 'dead' || kind === 'won') {
         const won = kind === 'won';
@@ -202,7 +246,8 @@
       div.className = 'kf-item';
       div.textContent = text;
       this.el.killFeed.appendChild(div);
-      while (this.el.killFeed.children.length > 4) this.el.killFeed.removeChild(this.el.killFeed.firstChild);
+      const maxFeed = this.isTouch ? 2 : 4;
+      while (this.el.killFeed.children.length > maxFeed) this.el.killFeed.removeChild(this.el.killFeed.firstChild);
       this.feedItems = this.feedItems || [];
       this.feedItems.push({ el: div, timer: 3.0 });
     }
@@ -435,10 +480,28 @@
         this.keys = {};
         this.input.fire = false;
         this.input.ads = false;
+        this._resetTouchState();
       });
+      window.addEventListener('resize', () => this.resize());
+      window.addEventListener('orientationchange', () => {
+        this.resize();
+        setTimeout(() => this.resize(), 250);
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && this.state === 'playing') this._pauseGame();
+      });
+      const onFullscreenChange = () => {
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          if (this.isTouch) this._lockLandscape();
+        }
+        this.resize();
+        this._updateOrientation();
+      };
+      document.addEventListener('fullscreenchange', onFullscreenChange);
+      document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
       canvas.addEventListener('mousedown', (e) => {
-        if (this.state !== 'playing') return;
+        if (this.isTouch || this.state !== 'playing') return;
         if (e.button === 0) this.input.fire = true;
         if (e.button === 2) this.input.ads = true;
         e.preventDefault();
@@ -467,16 +530,19 @@
         const action = btn.dataset.action;
         if (action === 'start') {
           this.audio.init();
+          if (this.isTouch) this.enterImmersive();
           this._beginGame();
-          this._requestLock();
+          if (!this.isTouch) this._requestLock();
         } else if (action === 'resume') {
           this.audio.resume();
+          if (this.isTouch) this.enterImmersive();
           this._resumeGame();
-          this._requestLock();
+          if (!this.isTouch) this._requestLock();
         } else if (action === 'restart') {
           this.audio.init();
+          if (this.isTouch) this.enterImmersive();
           this._beginGame();
-          this._requestLock();
+          if (!this.isTouch) this._requestLock();
         } else if (action === 'menu') {
           this._goMenu();
         } else if (action === 'quality') {
@@ -498,6 +564,230 @@
       } catch (e) {}
     }
 
+    /* ---- mobile immersive fullscreen + landscape ---- */
+    enterImmersive() {
+      if (!this.isTouch) return;
+      // must be called from a user gesture (tap). Fullscreen is required before orientation lock on most browsers.
+      try {
+        const el = document.documentElement;
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (!fsEl && req) {
+          let p;
+          try { p = req.call(el, { navigationUI: 'hide' }); } catch (err) { p = req.call(el); }
+          if (p && p.then) {
+            p.then(() => { this._lockLandscape(); this.resize(); }).catch(() => { this._lockLandscape(); });
+          } else {
+            this._lockLandscape();
+          }
+        } else {
+          this._lockLandscape();
+        }
+      } catch (e) {
+        this._lockLandscape();
+      }
+    }
+
+    _lockLandscape() {
+      try {
+        const so = screen.orientation;
+        if (so && so.lock) {
+          const p = so.lock('landscape');
+          if (p && p.catch) p.catch(() => {});
+        } else if (screen.lockOrientation) {
+          screen.lockOrientation('landscape');
+        } else if (screen.mozLockOrientation) {
+          screen.mozLockOrientation('landscape');
+        }
+      } catch (e) {}
+    }
+
+    /* prompt to rotate when a touch device is held in portrait */
+    _updateOrientation() {
+      if (!this.isTouch) {
+        this.rotateBlocked = false;
+        if (this.el && this.el.rotateOverlay) this.el.rotateOverlay.classList.remove('show');
+        return;
+      }
+      const portrait = window.innerHeight > window.innerWidth;
+      const active = this.state === 'playing' || this.state === 'paused';
+      const show = portrait && active;
+      if (this.el && this.el.rotateOverlay) this.el.rotateOverlay.classList.toggle('show', show);
+      if (show !== this.rotateBlocked) {
+        this.rotateBlocked = show;
+        if (show) this._resetTouchState();
+        this.lastTime = performance.now();
+      }
+    }
+
+    _resetTouchState() {
+      this.touchMove.active = false;
+      this.touchMove.x = 0; this.touchMove.y = 0;
+      this.joyPointer = null;
+      this.lookPointer = null;
+      if (this.el) {
+        if (this.el.joyKnob) this.el.joyKnob.style.transform = 'translate(0px, 0px)';
+        if (this.el.btnFire) this.el.btnFire.classList.remove('active');
+        if (this.el.btnAds) this.el.btnAds.classList.remove('active');
+        if (this.el.btnJump) this.el.btnJump.classList.remove('active');
+        if (this.el.btnReload) this.el.btnReload.classList.remove('active');
+      }
+      this.touchAds = false;
+      this.input.fire = false;
+      this.input.ads = false;
+      if (this.keys) this.keys.Space = false;
+    }
+
+    _bindTouchControls() {
+      const el = this.el;
+      const canvas = this.canvas;
+      const joy = el.joyZone, base = el.joyBase, knob = el.joyKnob;
+      const prevent = (e) => { e.preventDefault(); e.stopPropagation(); };
+
+      // --- virtual joystick (left bottom) ---
+      const joyCenter = () => {
+        const r = base.getBoundingClientRect();
+        return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, R: Math.max(34, r.width * 0.34) };
+      };
+      const updateJoy = (e) => {
+        const c = this._joyGeom || joyCenter();
+        let dx = e.clientX - c.cx, dy = e.clientY - c.cy;
+        const len = Math.hypot(dx, dy);
+        let nx = dx / c.R, ny = dy / c.R;
+        if (len > c.R) { const k = c.R / len; dx *= k; dy *= k; nx = dx / c.R; ny = dy / c.R; }
+        const mag = Math.min(1, Math.hypot(nx, ny));
+        this.touchMove.active = true;
+        this.touchMove.x = nx;
+        this.touchMove.y = ny;
+        knob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${(0.9 + mag * 0.14).toFixed(2)})`;
+      };
+      const joyDown = (e) => {
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        if (this.joyPointer !== null) return;
+        this.joyPointer = e.pointerId;
+        this._joyGeom = joyCenter();
+        try { joy.setPointerCapture(e.pointerId); } catch (err) {}
+        updateJoy(e);
+        prevent(e);
+      };
+      const joyMove = (e) => {
+        if (e.pointerId !== this.joyPointer) return;
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        updateJoy(e);
+        prevent(e);
+      };
+      const joyEnd = (e) => {
+        if (e.pointerId !== this.joyPointer) return;
+        this.joyPointer = null;
+        this.touchMove.active = false; this.touchMove.x = 0; this.touchMove.y = 0;
+        knob.style.transform = 'translate(0px, 0px)';
+        e.preventDefault();
+      };
+      joy.addEventListener('pointerdown', joyDown);
+      joy.addEventListener('pointermove', joyMove);
+      joy.addEventListener('pointerup', joyEnd);
+      joy.addEventListener('pointercancel', joyEnd);
+      joy.addEventListener('lostpointercapture', joyEnd);
+
+      // --- touch look on canvas (drag anywhere not covered by a control) ---
+      const lookStart = (e) => {
+        if (e.pointerType === 'mouse') return;
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        if (this.lookPointer !== null) { e.preventDefault(); return; }
+        this.lookPointer = e.pointerId;
+        this.lookLastX = e.clientX; this.lookLastY = e.clientY;
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      };
+      const lookMove = (e) => {
+        if (e.pointerId !== this.lookPointer) return;
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        const dx = e.clientX - this.lookLastX, dy = e.clientY - this.lookLastY;
+        this.lookLastX = e.clientX; this.lookLastY = e.clientY;
+        const sens = 0.0046 * (1 - this.adsT * 0.35);
+        const p = this.player;
+        p.yaw -= dx * sens;
+        p.pitch = clamp(p.pitch - dy * sens, -1.42, 1.42);
+        this.swayX = clamp(this.swayX - dx * 0.00045, -0.022, 0.022);
+        this.swayY = clamp(this.swayY - dy * 0.00045, -0.018, 0.018);
+        e.preventDefault();
+      };
+      const lookEnd = (e) => {
+        if (e.pointerId !== this.lookPointer) return;
+        this.lookPointer = null;
+        e.preventDefault();
+      };
+      canvas.addEventListener('pointerdown', lookStart);
+      canvas.addEventListener('pointermove', lookMove);
+      canvas.addEventListener('pointerup', lookEnd);
+      canvas.addEventListener('pointercancel', lookEnd);
+      canvas.addEventListener('lostpointercapture', lookEnd);
+
+      // --- fire (hold) ---
+      const fireBtn = el.btnFire;
+      let firePid = null;
+      fireBtn.addEventListener('pointerdown', (e) => {
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        firePid = e.pointerId;
+        try { fireBtn.setPointerCapture(e.pointerId); } catch (err) {}
+        this.input.fire = true;
+        fireBtn.classList.add('active');
+        prevent(e);
+      });
+      const fireEnd = (e) => {
+        if (firePid !== null && e.pointerId !== firePid) return;
+        firePid = null;
+        this.input.fire = false;
+        fireBtn.classList.remove('active');
+      };
+      fireBtn.addEventListener('pointerup', fireEnd);
+      fireBtn.addEventListener('pointercancel', fireEnd);
+      fireBtn.addEventListener('lostpointercapture', fireEnd);
+
+      // --- ADS toggle ---
+      el.btnAds.addEventListener('pointerdown', (e) => {
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        this.touchAds = !this.touchAds;
+        this.input.ads = this.touchAds;
+        el.btnAds.classList.toggle('active', this.touchAds);
+        prevent(e);
+      });
+
+      // --- reload ---
+      el.btnReload.addEventListener('pointerdown', (e) => {
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        el.btnReload.classList.add('active');
+        this._startReload();
+        prevent(e);
+      });
+      const reloadEnd = (e) => { el.btnReload.classList.remove('active'); };
+      el.btnReload.addEventListener('pointerup', reloadEnd);
+      el.btnReload.addEventListener('pointercancel', reloadEnd);
+      el.btnReload.addEventListener('pointerleave', reloadEnd);
+
+      // --- jump (hold) ---
+      el.btnJump.addEventListener('pointerdown', (e) => {
+        if (this.state !== 'playing' || this.rotateBlocked) return;
+        this.keys.Space = true;
+        el.btnJump.classList.add('active');
+        try { el.btnJump.setPointerCapture(e.pointerId); } catch (err) {}
+        prevent(e);
+      });
+      const jumpEnd = (e) => {
+        this.keys.Space = false;
+        el.btnJump.classList.remove('active');
+      };
+      el.btnJump.addEventListener('pointerup', jumpEnd);
+      el.btnJump.addEventListener('pointercancel', jumpEnd);
+      el.btnJump.addEventListener('lostpointercapture', jumpEnd);
+
+      // --- pause ---
+      el.btnPause.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (this.state === 'playing') this._pauseGame();
+      });
+    }
+
     _beginGame() {
       this._resetGame();
       this._initEmbersAroundPlayer();
@@ -505,9 +795,11 @@
       this._hideOverlay();
       this.keys = {};
       this.input.fire = false; this.input.ads = false;
+      this._resetTouchState();
       this._updateHUD(true);
       this._banner('行动开始', '守住前哨 · 准备迎敌', 2.2);
       this.audio.resume();
+      this._updateOrientation();
     }
 
     _pauseGame() {
@@ -515,24 +807,30 @@
       this.state = 'paused';
       this._frozenCamera = this._currentCamera || null;
       this.keys = {}; this.input.fire = false; this.input.ads = false;
+      this._resetTouchState();
       this.audio.suspend();
       this._showOverlay('pause');
+      this._updateOrientation();
     }
 
     _resumeGame() {
       if (this.state !== 'paused') return;
       this.state = 'playing';
       this._hideOverlay();
+      this._resetTouchState();
       this.lastTime = performance.now();
+      this._updateOrientation();
     }
 
     _goMenu() {
       this.state = 'menu';
       this._unlock();
       this.input.fire = false; this.input.ads = false;
+      this._resetTouchState();
       this.enemies = []; this.bolts = []; this.particles = []; this.tracers = []; this.timedLights = [];
       this.el.killFeed.innerHTML = '';
       this._showOverlay('menu');
+      this._updateOrientation();
     }
 
     _setQuality(key) {
@@ -562,6 +860,7 @@
       this.canvas.style.width = cssW + 'px';
       this.canvas.style.height = cssH + 'px';
       this.renderer.setSize(w, h);
+      this._updateOrientation();
     }
 
     /* ============================================================
@@ -573,6 +872,11 @@
       const dt = clamp(rawDt, 0, 0.05);
       this.time = now / 1000 + (this._timeOffset || 0);
       this.dt = dt;
+      if (this.rotateBlocked) {
+        // portrait on a touch device: wait for landscape before simulating / rendering
+        requestAnimationFrame((t) => this._frame(t));
+        return;
+      }
       try {
         if (this.state === 'playing') {
           this.update(dt);
@@ -637,14 +941,19 @@
       if (this.keys.KeyS) iz -= 1;
       if (this.keys.KeyD) ix += 1;
       if (this.keys.KeyA) ix -= 1;
+      // virtual joystick adds analog movement (up = forward)
+      const touchJoy = this.touchMove;
+      if (touchJoy.active) { ix += touchJoy.x; iz += -touchJoy.y; }
       const il = Math.hypot(ix, iz);
-      if (il > 0) { ix /= il; iz /= il; }
+      if (il > 1) { ix /= il; iz /= il; }
+      const joyMag = Math.hypot(touchJoy.x, touchJoy.y);
+      const touchSprint = touchJoy.active && -touchJoy.y > 0.55 && joyMag > 0.82;
       const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
       const fx = -sy, fz = -cy;
       const rx = cy, rz = -sy;
       const wx = fx * iz + rx * ix;
       const wz = fz * iz + rz * ix;
-      const wantSprint = !!(this.keys.ShiftLeft || this.keys.ShiftRight) && iz > 0.1 && this.adsT < 0.3 && !this.input.ads;
+      const wantSprint = (!!(this.keys.ShiftLeft || this.keys.ShiftRight) || touchSprint) && iz > 0.1 && this.adsT < 0.3 && !this.input.ads;
       p.sprinting = wantSprint && p.onGround;
       let maxSpeed = p.sprinting ? 7.0 : (this.adsT > 0.5 ? 3.2 : 5.3);
       const accel = p.onGround ? 13 : 3.2;
