@@ -19,6 +19,13 @@
   const CAR_RADIUS = 1.18;       // collision circle radius against world
   const CAR_MIN_DIST = 2.15;     // car-car collision distance
 
+  // exhaust tip positions in car space [lateral offset, height] for nitro flame particles
+  const EXHAUST_POINTS = {
+    gt:     [[0.0, 0.42]],
+    super:  [[0.235, 0.455], [-0.235, 0.455]],
+    muscle: [[0.30, 0.455], [-0.30, 0.455], [0.415, 0.455], [-0.415, 0.455]]
+  };
+
   function angleDiff(a, b) {
     let d = (b - a) % TAU;
     if (d > PI) d -= TAU;
@@ -223,6 +230,13 @@
      * Car geometry
      * ============================================================ */
     _buildCarMeshes() {
+      // Blender-authored vehicle models (car-models.js) decoded into GPU meshes
+      this.carAssets = (window.CarAssets && window.CarAssets.init) ? window.CarAssets.init(this.gl) : null;
+      if (this.carAssets) return;
+      this._buildFallbackCarMeshes();
+    }
+
+    _buildFallbackCarMeshes() {
       const B = {};
       const mats = ['paint', 'carbon', 'glass', 'chrome', 'tire', 'rim', 'headlight', 'taillight', 'nitro'];
       for (const m of mats) B[m] = new Geometry.Builder();
@@ -320,17 +334,22 @@
     _createCars() {
       const T = this.track;
       const L = T.length;
+      // model: Blender body kit ('gt' prototype, 'super' mid-engine, 'muscle' front-engine coupe); livery index = colorIdx
       const defs = [
-        { name: '赤焰', material: 'carPaint2', colorIdx: 2, skill: 0.985, linePhase: 0.4, grid: 0, giColor: [0.45, 0.07, 0.05] },
-        { name: '青锋', material: 'carPaint1', colorIdx: 1, skill: 0.965, linePhase: 2.1, grid: 1, giColor: [0.05, 0.3, 0.34] },
-        { name: '玩家', material: 'carPaint0', colorIdx: 0, skill: 1.0, linePhase: 0, grid: 2, giColor: [0.5, 0.18, 0.05], isPlayer: true },
-        { name: '流金', material: 'carPaint3', colorIdx: 3, skill: 0.945, linePhase: 3.8, grid: 3, giColor: [0.46, 0.32, 0.06] },
-        { name: '暮紫', material: 'carPaint4', colorIdx: 4, skill: 0.925, linePhase: 5.2, grid: 4, giColor: [0.24, 0.1, 0.44] }
+        { name: '赤焰', model: 'muscle', material: 'carPaint2', accent: 'carAccent2', colorIdx: 2, skill: 0.985, linePhase: 0.4, grid: 0, giColor: [0.45, 0.07, 0.05] },
+        { name: '青锋', model: 'super',  material: 'carPaint1', accent: 'carAccent1', colorIdx: 1, skill: 0.965, linePhase: 2.1, grid: 1, giColor: [0.05, 0.3, 0.34] },
+        { name: '玩家', model: 'gt',     material: 'carPaint0', accent: 'carAccent0', colorIdx: 0, skill: 1.0, linePhase: 0, grid: 2, giColor: [0.5, 0.18, 0.05], isPlayer: true },
+        { name: '流金', model: 'muscle', material: 'carPaint3', accent: 'carAccent3', colorIdx: 3, skill: 0.945, linePhase: 3.8, grid: 3, giColor: [0.46, 0.32, 0.06] },
+        { name: '暮紫', model: 'super',  material: 'carPaint4', accent: 'carAccent4', colorIdx: 4, skill: 0.925, linePhase: 5.2, grid: 4, giColor: [0.24, 0.1, 0.44] }
       ];
       this.cars = [];
       for (const d of defs) {
+        const modelKey = this.carAssets && this.carAssets.cars[d.model] ? d.model : null;
+        const model = modelKey ? this.carAssets.cars[modelKey] : null;
         const car = {
-          name: d.name, isPlayer: !!d.isPlayer, material: d.material, colorIdx: d.colorIdx, giColor: d.giColor,
+          name: d.name, isPlayer: !!d.isPlayer, material: d.material, accentMaterial: d.accent, colorIdx: d.colorIdx, giColor: d.giColor,
+          modelKey, model, wheelR: model ? model.axles[0].r : 0.35,
+          exhausts: EXHAUST_POINTS[d.model] || [[0.36, 0.42], [-0.36, 0.42]],
           skill: d.skill, linePhase: d.linePhase, grid: d.grid,
           pos: [0, 0, 0], groundY: 0, yaw: 0, vx: 0, vz: 0, steer: 0, throttle: 0, brake: 0,
           handbrake: false, nitro: 100, nitroActive: false, speed: 0, slip: 0, drift: 0,
@@ -341,9 +360,10 @@
           braking: false, smokeTimer: 0, stuckTimer: 0, accelVis: 0,
           giModel: null
         };
-        // dynamic GI model (ellipsoid SDF) for every car
+        // dynamic GI model (ellipsoid SDF sized to the body kit) for every car
+        const gi = model ? model.gi : { center: [0, 0.62, 0], half: [1.05, 0.6, 2.2] };
         car.giModel = this.renderer.giRegisterDynamic({
-          shape: 'ellipsoid', center: [0, 2, 0], half: [1.08, 0.62, 2.12],
+          shape: 'ellipsoid', center: gi.center, half: gi.half,
           color: d.giColor, style: 1
         });
         this.cars.push(car);
@@ -915,7 +935,7 @@
       car.rollDyn = damp(car.rollDyn, clamp(-vL * 0.012 + car.steer * fwdSpeed * 0.004, -0.09, 0.09), 8, dt);
       car.pitchDyn = damp(car.pitchDyn, clamp(-(throttle > 0 ? 0.022 : 0) + (car.braking ? 0.03 : 0) - (car.nitroActive ? 0.018 : 0), -0.04, 0.05), 7, dt);
       car.bounce = damp(car.bounce, 0, 10, dt);
-      car.wheelSpin += (vF / 0.35) * dt;
+      car.wheelSpin += (vF / (car.wheelR || 0.35)) * dt;
 
       // lap / finish tracking (forward crossing of the start line)
       if (active && this.raceStarted && !car.finished) {
@@ -1282,16 +1302,18 @@
             });
           }
         }
-        // nitro exhaust flames
+        // nitro exhaust flames (one jet per exhaust tip of the car's body kit)
         if (car.nitroActive) {
-          for (const side of [-1, 1]) {
-            const ex = car.pos[0] - fx * 2.45 + rx * side * 0.36;
-            const ez = car.pos[2] - fz * 2.45 + rz * side * 0.36;
+          const tips = car.exhausts;
+          const small = tips.length > 2 ? 0.72 : 1.0;
+          for (const [ox, oy] of tips) {
+            const ex = car.pos[0] - fx * 2.42 + rx * ox;
+            const ez = car.pos[2] - fz * 2.42 + rz * ox;
             this.particles.push({
-              pos: [ex, car.pos[1] + 0.42 + (Math.random() - 0.5) * 0.05, ez],
+              pos: [ex, car.pos[1] + oy + (Math.random() - 0.5) * 0.04, ez],
               vel: [-fx * (4 + Math.random() * 4) - car.vx * 0.1, 0.2 + Math.random() * 0.4, -fz * (4 + Math.random() * 4) - car.vz * 0.1],
               life: 0.1 + Math.random() * 0.1, maxLife: 0.2,
-              size: 0.12 + Math.random() * 0.12, color: [1.0, 2.6, 6.0], gravity: 0, drag: 2.0
+              size: (0.12 + Math.random() * 0.12) * small, color: [1.0, 2.6, 6.0], gravity: 0, drag: 2.0
             });
           }
         }
@@ -1367,27 +1389,54 @@
         for (const car of this.cars) {
           const model = m4.compose(car.pos[0], car.pos[1] + car.bounce, car.pos[2],
             car.pitchSlope + car.pitchDyn, car.yaw, car.rollSlope + car.rollDyn);
-          const matName = car.material;
           const parts = [];
-          parts.push({ material: matName, mesh: this.carBase.paint, matrix: model });
-          parts.push({ material: 'carCarbon', mesh: this.carBase.carbon, matrix: model });
-          parts.push({ material: 'carGlass', mesh: this.carBase.glass, matrix: model });
-          parts.push({ material: 'carChrome', mesh: this.carBase.chrome, matrix: model });
-          parts.push({ material: 'headlight', mesh: this.carBase.headlight, matrix: model });
           const brakeOn = car.braking || (state === 'playing' && car.isPlayer && car.throttle < 0.1 && car.speed > 1);
-          parts.push({
-            material: 'taillight', mesh: this.carBase.taillight, matrix: model,
-            emissive: brakeOn ? [10.5, 0.55, 0.24] : null
-          });
-          parts.push({
-            material: 'nitroGlow', mesh: this.carBase.nitro, matrix: model,
-            emissive: car.nitroActive ? [1.4, 4.4, 9.5] : [0.03, 0.06, 0.1]
-          });
-          for (const [wx, wy, wz, front] of this.wheelDefs) {
-            const steerV = front ? car.steer * 0.95 : 0;
-            const wm = m4.mul(model, m4.compose(wx, wy, wz, car.wheelSpin, steerV, 0));
-            parts.push({ material: 'carTire', mesh: this.carBase.tire, matrix: wm });
-            parts.push({ material: 'carRim', mesh: this.carBase.rim, matrix: wm });
+          const nitroEmissive = car.nitroActive ? [1.4, 4.4, 9.5] : [0.03, 0.06, 0.1];
+          if (car.model) {
+            // Blender-authored body kit: map semantic slots to the car's livery materials
+            const kit = car.model;
+            const slotMap = {
+              paint: car.material, accent: car.accentMaterial || 'carAccent0', carbon: 'carCarbon', glass: 'carGlass',
+              chrome: 'carChrome', dark: 'carDark', headlight: 'headlight', taillight: 'taillight', nitro: 'nitroGlow'
+            };
+            for (const slot in kit.parts) {
+              const part = { material: slotMap[slot] || 'carCarbon', mesh: kit.parts[slot], matrix: model };
+              if (slot === 'taillight') part.emissive = brakeOn ? [10.5, 0.55, 0.24] : null;
+              else if (slot === 'nitro') part.emissive = nitroEmissive;
+              parts.push(part);
+            }
+            for (const ax of kit.axles) {
+              const wheel = this.carAssets.wheels[ax.wheel];
+              if (!wheel) continue;
+              const steerV = ax.front ? car.steer * 0.95 : 0;
+              for (const sx of [-1, 1]) {
+                const wm = m4.mul(model, m4.compose(sx * ax.x, ax.y, ax.z, car.wheelSpin, steerV, 0));
+                parts.push({ material: 'carTire', mesh: wheel.tire, matrix: wm });
+                parts.push({ material: 'carRim', mesh: wheel.rim, matrix: wm });
+                if (wheel.barrel) parts.push({ material: 'carBarrel', mesh: wheel.barrel, matrix: wm });
+                if (wheel.disc) parts.push({ material: 'carDisc', mesh: wheel.disc, matrix: wm });
+                if (wheel.caliper) parts.push({ material: 'carCaliper', mesh: wheel.caliper, matrix: wm });
+                if (wheel.chrome) parts.push({ material: 'carChrome', mesh: wheel.chrome, matrix: wm });
+              }
+            }
+          } else {
+            // procedural fallback (used only if car-models.js failed to load)
+            parts.push({ material: car.material, mesh: this.carBase.paint, matrix: model });
+            parts.push({ material: 'carCarbon', mesh: this.carBase.carbon, matrix: model });
+            parts.push({ material: 'carGlass', mesh: this.carBase.glass, matrix: model });
+            parts.push({ material: 'carChrome', mesh: this.carBase.chrome, matrix: model });
+            parts.push({ material: 'headlight', mesh: this.carBase.headlight, matrix: model });
+            parts.push({
+              material: 'taillight', mesh: this.carBase.taillight, matrix: model,
+              emissive: brakeOn ? [10.5, 0.55, 0.24] : null
+            });
+            parts.push({ material: 'nitroGlow', mesh: this.carBase.nitro, matrix: model, emissive: nitroEmissive });
+            for (const [wx, wy, wz, front] of this.wheelDefs) {
+              const steerV = front ? car.steer * 0.95 : 0;
+              const wm = m4.mul(model, m4.compose(wx, wy, wz, car.wheelSpin, steerV, 0));
+              parts.push({ material: 'carTire', mesh: this.carBase.tire, matrix: wm });
+              parts.push({ material: 'carRim', mesh: this.carBase.rim, matrix: wm });
+            }
           }
           vehicles.push({ parts });
         }

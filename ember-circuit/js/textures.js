@@ -187,12 +187,24 @@
         rough: clamp(0.68 + (n1 - 0.5) * 0.2, 0.4, 1),
         height: n2 * 0.6 + n1 * 0.5
       };
+    },
+    /* automotive metallic paint: clean base coat, fine flake sparkle and very gentle orange-peel waves */
+    carpaint(u, v) {
+      const flake = fbm(u, v, 96, 2, 901);
+      const wave = fbm(u * 0.25, v * 0.25, 4, 2, 907);
+      const base = 216 + (flake - 0.5) * 14 + (wave - 0.5) * 12;
+      return {
+        r: base, g: base, b: base * 1.015,
+        metal: 0.96,
+        rough: clamp(0.375 + (flake - 0.5) * 0.06 + (wave - 0.5) * 0.09, 0.26, 0.62),
+        height: wave * 0.4 + flake * 0.15
+      };
     }
   };
 
   const NORMAL_STRENGTH = {
     concrete: 0.75, metal: 2.0, rust: 1.2, paintTeal: 1.1,
-    ground: 0.95, tarmac: 0.45, rock: 1.1, gunmetal: 0.9, polymer: 1.0
+    ground: 0.95, tarmac: 0.45, rock: 1.1, gunmetal: 0.9, polymer: 1.0, carpaint: 0.16
   };
 
   function generatePair(gl, name, gen, size, aniso) {

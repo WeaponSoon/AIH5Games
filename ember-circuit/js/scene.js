@@ -88,17 +88,27 @@
     taillight:     { tex: null, uvScale: [1, 1], baseColor: [0.12, 0.01, 0.01], metallic: 0, roughness: 0.3, emissive: [5.2, 0.32, 0.16], castShadow: false },
     nitroGlow:     { tex: null, uvScale: [1, 1], baseColor: [0.02, 0.05, 0.1], metallic: 0, roughness: 0.3, emissive: [0.8, 2.2, 4.2], castShadow: false },
 
-    /* race cars: metallic flake paint variants (tinted gunmetal texture) + trim materials */
-    carPaint0: { tex: 'gunmetal', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [10.0, 2.0, 0.32], metallic: 0.76, roughness: 1.05, emissive: [0, 0, 0], castShadow: true },
-    carPaint1: { tex: 'gunmetal', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.32, 5.4, 6.8], metallic: 0.76, roughness: 1.05, emissive: [0, 0, 0], castShadow: true },
-    carPaint2: { tex: 'gunmetal', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [9.8, 0.72, 0.42], metallic: 0.76, roughness: 1.05, emissive: [0, 0, 0], castShadow: true },
-    carPaint3: { tex: 'gunmetal', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [10.0, 6.6, 0.45], metallic: 0.76, roughness: 1.05, emissive: [0, 0, 0], castShadow: true },
-    carPaint4: { tex: 'gunmetal', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [4.8, 1.35, 8.8], metallic: 0.76, roughness: 1.05, emissive: [0, 0, 0], castShadow: true },
-    carCarbon: { tex: 'polymer',  uvScale: [1 / 0.55, 1 / 0.55], baseColor: [0.34, 0.35, 0.4], metallic: 0.7, roughness: 0.95, emissive: [0, 0, 0], castShadow: true },
-    carGlass:  { tex: null,       uvScale: [1, 1], baseColor: [0.018, 0.026, 0.035], metallic: 0.35, roughness: 0.07, emissive: [0, 0, 0], castShadow: false },
-    carTire:   { tex: 'polymer',  uvScale: [1 / 0.4, 1 / 0.4], baseColor: [0.22, 0.22, 0.24], metallic: 0, roughness: 1.15, emissive: [0, 0, 0], castShadow: true },
-    carRim:    { tex: 'metal',    uvScale: [1 / 0.42, 1 / 0.42], baseColor: [1.7, 1.75, 1.9], metallic: 1, roughness: 0.72, emissive: [0, 0, 0], castShadow: true },
-    carChrome: { tex: 'metal',    uvScale: [1 / 0.5, 1 / 0.5], baseColor: [1.6, 1.65, 1.8], metallic: 1, roughness: 0.75, emissive: [0, 0, 0], castShadow: true }
+    /* race cars: metallic clear-coat paint variants (carpaint texture) + trim materials */
+    carPaint0: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.66, 0.115, 0.018], metallic: 0.72, roughness: 1.38, emissive: [0, 0, 0], castShadow: true },
+    carPaint1: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.022, 0.34, 0.44], metallic: 0.72, roughness: 1.38, emissive: [0, 0, 0], castShadow: true },
+    carPaint2: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.66, 0.048, 0.026], metallic: 0.72, roughness: 1.38, emissive: [0, 0, 0], castShadow: true },
+    carPaint3: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.66, 0.40, 0.028], metallic: 0.72, roughness: 1.38, emissive: [0, 0, 0], castShadow: true },
+    carPaint4: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.31, 0.08, 0.56], metallic: 0.72, roughness: 1.38, emissive: [0, 0, 0], castShadow: true },
+    carCarbon: { tex: null,       uvScale: [1, 1], baseColor: [0.024, 0.025, 0.030], metallic: 0.45, roughness: 0.42, emissive: [0, 0, 0], castShadow: true },
+    carGlass:  { tex: null,       uvScale: [1, 1], baseColor: [0.016, 0.024, 0.034], metallic: 0.35, roughness: 0.06, emissive: [0, 0, 0], castShadow: false },
+    carTire:   { tex: null,       uvScale: [1, 1], baseColor: [0.032, 0.032, 0.035], metallic: 0, roughness: 0.92, emissive: [0, 0, 0], castShadow: true },
+    carRim:    { tex: null,       uvScale: [1, 1], baseColor: [1.55, 1.58, 1.68], metallic: 0.30, roughness: 0.36, emissive: [0, 0, 0], castShadow: true },
+    carBarrel: { tex: null,       uvScale: [1, 1], baseColor: [0.030, 0.030, 0.036], metallic: 0.15, roughness: 0.62, emissive: [0, 0, 0], castShadow: true },
+    carChrome: { tex: null,       uvScale: [1, 1], baseColor: [0.85, 0.87, 0.92], metallic: 1, roughness: 0.14, emissive: [0, 0, 0], castShadow: true },
+    /* livery accent paint (stripes / roof panels / fins) paired with each carPaint */
+    carAccent0: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [1.05, 1.02, 0.94], metallic: 0.16, roughness: 0.95, emissive: [0, 0, 0], castShadow: true },
+    carAccent1: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.95, 1.08, 1.12], metallic: 0.16, roughness: 0.95, emissive: [0, 0, 0], castShadow: true },
+    carAccent2: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [1.10, 1.00, 0.84], metallic: 0.16, roughness: 0.95, emissive: [0, 0, 0], castShadow: true },
+    carAccent3: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.032, 0.030, 0.028], metallic: 0.42, roughness: 0.9, emissive: [0, 0, 0], castShadow: true },
+    carAccent4: { tex: 'carpaint', uvScale: [1 / 0.9, 1 / 0.9], baseColor: [0.92, 0.97, 1.15], metallic: 0.16, roughness: 0.95, emissive: [0, 0, 0], castShadow: true },
+    carDark:    { tex: null,      uvScale: [1, 1], baseColor: [0.018, 0.018, 0.021], metallic: 0.1, roughness: 0.72, emissive: [0, 0, 0], castShadow: true },
+    carDisc:    { tex: null,      uvScale: [1, 1], baseColor: [0.36, 0.36, 0.39], metallic: 0.5, roughness: 0.5, emissive: [0, 0, 0], castShadow: true },
+    carCaliper: { tex: null,      uvScale: [1, 1], baseColor: [1.15, 0.42, 0.03], metallic: 0.15, roughness: 0.45, emissive: [0, 0, 0], castShadow: true }
   };
 
   /* ================= Track spline ================= */
