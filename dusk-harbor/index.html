@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070c" />
+  <meta name="description" content="暮色港湾 DUSK HARBOR — GTA 风格 H5 开放世界：第三人称街区探索、驾驶、委托任务，延迟渲染 PBR · CSM · SSR · 体积光雾 · SSAO · SDF 探针 GI。" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="screen-orientation" content="landscape" />
+  <meta name="x5-orientation" content="landscape" />
+  <meta name="full-screen" content="yes" />
+  <meta name="x5-fullscreen" content="true" />
+  <title>暮色港湾 · DUSK HARBOR — H5 开放世界</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌆</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game" aria-label="暮色港湾 游戏画面"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="damageVignette"></div>
+
+    <div class="hud-top-left">
+      <div class="hud-panel mission">
+        <div class="hud-kicker" id="missionTitle">委托 1/3 · 取车送货</div>
+        <div class="mission-desc" id="missionDesc"></div>
+        <div class="mission-dist" id="missionDist"></div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="hud-panel money"><span class="money-label">佣金</span><b id="moneyVal">$0</b></div>
+      <div class="minimap-wrap"><canvas id="minimap" width="320" height="320"></canvas></div>
+    </div>
+
+    <div id="killFeed"></div>
+
+    <div id="crosshair">
+      <i class="ch ch-t"></i><i class="ch ch-b"></i><i class="ch ch-l"></i><i class="ch ch-r"></i>
+      <i class="ch-dot"></i>
+    </div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+
+    <div id="waveBanner">
+      <div class="wb-kicker" id="waveLabel"></div>
+      <div class="wb-title" id="waveTitle"></div>
+    </div>
+
+    <div class="hud-bottom-left vitals">
+      <div class="vital-row health">
+        <span class="vital-icon">✚</span>
+        <div class="bar"><i id="healthFill"></i></div>
+        <b id="healthNum">100</b>
+      </div>
+      <div class="vital-row shield">
+        <span class="vital-icon">◈</span>
+        <div class="bar"><i id="shieldFill"></i></div>
+        <b id="shieldNum">50</b>
+      </div>
+    </div>
+
+    <div id="ammoBlock" class="hud-bottom-right ammo-block">
+      <div class="weapon-name">MK-7 卡宾枪</div>
+      <div class="ammo-line"><span id="ammoNum">30</span><span class="ammo-res">/ ∞</span></div>
+      <div id="reloadHint" class="reload-hint">按 R 换弹</div>
+    </div>
+
+    <div id="speedoBlock" class="hud-bottom-right speedo-block">
+      <div class="speedo-veh" id="vehName">轿车</div>
+      <div class="speedo-line"><span id="speedVal">0</span><span class="speedo-unit">km/h</span></div>
+      <div class="speedo-hint">Space 手刹 · F 下车</div>
+    </div>
+
+    <div id="interactPrompt"><kbd>F</kbd><span id="promptText"></span></div>
+    <div id="hudHint">WASD 移动 · Shift 冲刺 · Space 跳跃 · 左键射击 · 右键瞄准 · R 换弹 · F 上车 · Esc 暂停</div>
+
+    <div id="touchUI">
+      <div id="joyZone" aria-label="移动摇杆">
+        <div id="joyBase"><i class="joy-ring"></i><i id="joyKnob"></i></div>
+        <span class="joy-label">移 动</span>
+      </div>
+      <button id="btnPause" class="tbtn pause" type="button" aria-label="暂停">❚❚</button>
+      <div id="actionCluster">
+        <button id="btnFire" class="tbtn fire" type="button" aria-label="开火">开火</button>
+        <button id="btnInteract" class="tbtn interact" type="button" aria-label="上下车">上车</button>
+        <button id="btnJump" class="tbtn small jump" type="button" aria-label="跳跃">跳跃</button>
+        <button id="btnAim" class="tbtn small aim" type="button" aria-label="瞄准">瞄准</button>
+        <button id="btnReload" class="tbtn small reload" type="button" aria-label="换弹">换弹</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="overlay" style="display:none"><div id="overlayContent"></div></div>
+
+  <div id="rotateOverlay" aria-hidden="true">
+    <div class="rotate-card">
+      <div class="rotate-icon">📱</div>
+      <div class="rotate-title">请横屏游玩</div>
+      <div class="rotate-sub">将手机旋转至横向，即可回到暮色港湾</div>
+    </div>
+  </div>
+
+  <div id="boot">
+    <div class="boot-inner">
+      <div class="boot-logo">暮色港湾</div>
+      <div class="boot-sub">D U S K &nbsp; H A R B O R</div>
+      <div class="boot-bar"><i></i></div>
+      <div class="boot-text">正在生成港湾岛街区与 Blender 车辆 · 构建全局距离场与探针 GI…</div>
+    </div>
+  </div>
+
+  <noscript><p style="color:#fff;text-align:center;padding:24px">请启用 JavaScript 以运行游戏。</p></noscript>
+
+  <script src="js/math.js"></script>
+  <script src="js/gl-utils.js"></script>
+  <script src="js/geometry.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/shaders-common.js"></script>
+  <script src="js/shaders-deferred.js"></script>
+  <script src="js/shaders-forward.js"></script>
+  <script src="js/shaders-gi.js"></script>
+  <script src="js/models_blender.js"></script>
+  <script src="js/scene.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
