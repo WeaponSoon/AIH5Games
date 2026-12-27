@@ -589,11 +589,12 @@
           const sens = 0.00215;
           const dx = e.movementX || 0, dy = e.movementY || 0;
           if (this.mode === 'driving') {
-            this.lookYaw = clamp(this.lookYaw + dx * sens, -2.5, 2.5);
+            // camera looks along +forward = (sin, cos); turning right decreases yaw
+            this.lookYaw = clamp(this.lookYaw - dx * sens, -2.5, 2.5);
             this.camElDrive = clamp(this.camElDrive + dy * sens * 0.75, 0.08, 0.82);
             this.lookTimer = 1.4;
           } else {
-            this.camYaw += dx * sens;
+            this.camYaw -= dx * sens;
             this.camEl = clamp(this.camEl + dy * sens * 0.75, -0.2, 0.95);
           }
         });
@@ -741,11 +742,12 @@
       const applyTouchLook = (dx, dy) => {
         const sens = 0.0046;
         if (this.mode === 'driving') {
-          this.lookYaw = clamp(this.lookYaw + dx * sens, -2.5, 2.5);
+          // camera looks along +forward = (sin, cos); turning right decreases yaw
+          this.lookYaw = clamp(this.lookYaw - dx * sens, -2.5, 2.5);
           this.camElDrive = clamp(this.camElDrive + dy * sens * 0.75, 0.08, 0.82);
           this.lookTimer = 1.4;
         } else {
-          this.camYaw += dx * sens;
+          this.camYaw -= dx * sens;
           this.camEl = clamp(this.camEl + dy * sens * 0.75, -0.2, 0.95);
         }
       };
@@ -1057,8 +1059,9 @@
       const sprint = (!!(this.keys.ShiftLeft || this.keys.ShiftRight) || (joy.active && -joy.y > 0.55 && joyMag > 0.82)) && iz > 0.1;
       const aiming = this.input.aim && !p.reloading;
       const maxSpeed = aiming ? 2.9 : (sprint ? 6.8 : 4.5);
+      // camera forward is (sin, cos); screen-right is (-cos, sin)
       const fy = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
-      const rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
+      const rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw);
       const wx = (fy * iz + rx * ix) * maxSpeed, wz = (fz * iz + rz * ix) * maxSpeed;
       const accel = p.onGround ? 13 : 3.2;
       p.vel[0] = damp(p.vel[0], wx, accel, dt);
@@ -1143,11 +1146,11 @@
       vF -= vF * 0.2 * dt; // drag
       if (hand) vF -= Math.sign(vF) * Math.min(Math.abs(vF), 15 * dt);
       vF = clamp(vF, -maxR, maxF);
-      // steering
+      // steering: positive steer = left (A / joystick left); yaw increases turns left
       v.steer = damp(v.steer, steerIn, 8, dt);
       const speedFactor = clamp(Math.abs(vF) / 5.5, 0, 1);
       const turnRate = 2.35 * (hand ? 1.35 : 1) * speedFactor * (vF < 0 ? -1 : 1);
-      v.yaw -= v.steer * turnRate * dt;
+      v.yaw += v.steer * turnRate * dt;
       // lateral grip (drift with handbrake)
       const grip = hand ? 1.7 : 8.5;
       vR *= Math.exp(-grip * dt);
@@ -2448,7 +2451,8 @@
       const pz = driving ? this.activeVehicle.z : p.pos[2];
       const camYaw = driving ? this.activeVehicle.yaw + this.lookYaw : this.camYaw;
       const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-      const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+      // screen-right on the forward-up minimap is (-cos, sin)
+      const rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
       const s = R / 36; // show 36m radius around player
       ctx.save();
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
@@ -2507,7 +2511,7 @@
       const facing = driving ? this.activeVehicle.yaw : p.facingYaw;
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.rotate(facing - camYaw);
+      ctx.rotate(camYaw - facing);
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineWidth = 2;
       ctx.beginPath();
