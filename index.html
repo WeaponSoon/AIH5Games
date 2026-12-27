@@ -807,6 +807,7 @@
        * 新增游戏：把子目录建好，并在下方数组中加入一项即可。
        */
       const GAMES = [
+        { slug: 'ember-circuit', title: '余烬环道', icon: '🏎️', category: '竞速', tags: ['3A', '竞速', 'WebGL2'], color: '#ff9a3d', status: 'ready', desc: '3A 级 H5 赛车竞速：峡谷赛道 3 圈决胜，延迟渲染 · SSR · 体积光雾 · GI。' },
         { slug: 'ember-outpost', title: '余烬前哨', icon: '🎯', category: '街机', tags: ['3A', 'FPS', 'WebGL2'], color: '#ff7a3d', status: 'ready', desc: '3A 级 H5 第一人称射击：延迟渲染 · PBR · SSR · 体积光雾。' },
         { slug: '2048',       title: '2048',       icon: '🔢', category: '益智', tags: ['数字', '合并'], color: '#f59e0b', status: 'soon', desc: '滑动合并相同数字，一步步挑战 2048 高分。' },
         { slug: 'snake',      title: '贪吃蛇',     icon: '🐍', category: '街机', tags: ['经典', '反应'], color: '#22c55e', status: 'soon', desc: '控制小蛇吃掉食物，别撞墙也别咬到自己。' },
@@ -824,7 +825,7 @@
         { slug: 'link',       title: '连连看',     icon: '🀄', category: '休闲', tags: ['匹配', '消除'], color: '#4ade80', status: 'soon', desc: '找出图案相同且路径不超过两次转弯的方块。' }
       ];
 
-      const CATEGORY_ORDER = ['益智', '街机', '棋牌', '休闲'];
+      const CATEGORY_ORDER = ['竞速', '益智', '街机', '棋牌', '休闲'];
 
       const gridEl = document.getElementById('grid');
       const chipsEl = document.getElementById('chips');

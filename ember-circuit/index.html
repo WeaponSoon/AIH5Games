@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#06070b" />
+  <meta name="description" content="余烬环道 — 3A 风格 H5 赛车游戏：延迟渲染、PBR、SSR、CSM、SSAO、体积光雾、动态漫反射 GI。" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="screen-orientation" content="landscape" />
+  <meta name="x5-orientation" content="landscape" />
+  <meta name="full-screen" content="yes" />
+  <meta name="x5-fullscreen" content="true" />
+  <meta name="browsermode" content="application" />
+  <meta name="x5-page-mode" content="app" />
+  <title>余烬环道 · EMBER CIRCUIT — H5 Racing</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game" aria-label="余烬环道 游戏画面"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="boostVignette"></div>
+
+    <div class="hud-top">
+      <div class="hud-panel race-info">
+        <div class="ri-main">
+          <div class="ri-cell"><span>圈数 LAP</span><b id="lapVal">1/3</b></div>
+          <div class="ri-cell"><span>名次 POS</span><b id="posVal">P3/5</b></div>
+        </div>
+        <div class="ri-times">
+          <div><span>总用时</span><b id="timeVal">0:00.00</b></div>
+          <div><span>本圈</span><b id="curLapVal">0:00.00</b></div>
+          <div><span>最佳</span><b id="bestLapVal">--</b></div>
+        </div>
+      </div>
+      <div class="hud-panel map-panel">
+        <div class="map-title">EMBER CIRCUIT</div>
+        <canvas id="minimap" width="170" height="150"></canvas>
+      </div>
+    </div>
+
+    <div id="speedo" class="hud-panel speedo">
+      <svg class="gauge" viewBox="0 0 180 130" aria-hidden="true">
+        <path class="gauge-bg" d="M 24 110 A 72 72 0 1 1 156 110"></path>
+        <path id="rpmArc" class="gauge-val" d="M 24 110 A 72 72 0 1 1 156 110"></path>
+      </svg>
+      <div class="speed-center"><b id="speedVal">0</b><span>km/h</span></div>
+      <div class="gear-badge" id="gearVal">N</div>
+      <div class="nitro-row"><span>NITRO</span><div class="nitro-bar"><i id="nitroFill"></i></div></div>
+    </div>
+
+    <div id="countdown"></div>
+
+    <div id="banner">
+      <div class="bn-kicker" id="bannerLabel"></div>
+      <div class="bn-title" id="bannerTitle"></div>
+    </div>
+
+    <div id="wrongWay">逆行 · 请掉头</div>
+
+    <div id="hudHint">W/↑ 加速 · S/↓ 刹车/倒车 · A/D 转向 · Space 手刹漂移 · Shift 氮气 · R 复位 · Esc 暂停</div>
+
+    <!-- 触屏操作层（仅触屏设备显示） -->
+    <div id="touchUI">
+      <div class="steer-group">
+        <button id="btnLeft" class="tbtn steer" type="button" aria-label="左转">◀</button>
+        <button id="btnRight" class="tbtn steer" type="button" aria-label="右转">▶</button>
+      </div>
+      <div class="pedal-group">
+        <button id="btnNitro" class="tbtn small nitro" type="button" aria-label="氮气">氮气</button>
+        <button id="btnDrift" class="tbtn small drift" type="button" aria-label="漂移">漂移</button>
+        <button id="btnBrake" class="tbtn brake" type="button" aria-label="刹车">刹车</button>
+        <button id="btnAccel" class="tbtn accel" type="button" aria-label="油门">油门</button>
+      </div>
+      <button id="btnPause" class="tbtn pause" type="button" aria-label="暂停">❚❚</button>
+      <button id="btnReset" class="tbtn reset" type="button" aria-label="复位到赛道">复位</button>
+    </div>
+  </div>
+
+  <div id="overlay" style="display:none">
+    <div id="overlayContent"></div>
+  </div>
+
+  <div id="rotateOverlay" aria-hidden="true">
+    <div class="rotate-card">
+      <div class="rotate-icon">📱</div>
+      <div class="rotate-title">请横屏游玩</div>
+      <div class="rotate-sub">将手机旋转至横向，即可自动回到比赛</div>
+    </div>
+  </div>
+
+  <div id="boot">
+    <div class="boot-inner">
+      <div class="boot-logo">余烬环道</div>
+      <div class="boot-sub">EMBER CIRCUIT</div>
+      <div class="boot-bar"><i></i></div>
+      <div class="boot-text">正在初始化延迟渲染管线 · 生成 PBR 材质 · 铺设峡谷赛道…</div>
+    </div>
+  </div>
+
+  <noscript><p style="color:#fff;text-align:center;padding:24px">请启用 JavaScript 以运行游戏。</p></noscript>
+
+  <script src="js/math.js"></script>
+  <script src="js/gl-utils.js"></script>
+  <script src="js/geometry.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/shaders-common.js"></script>
+  <script src="js/shaders-deferred.js"></script>
+  <script src="js/shaders-forward.js"></script>
+  <script src="js/shaders-gi.js"></script>
+  <script src="js/scene.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
