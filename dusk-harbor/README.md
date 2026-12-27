@@ -67,9 +67,10 @@ python3 -m http.server 8080
 blender -b --python tools/build_models.py
 ```
 
-脚本使用 `bmesh` + 倒角（分段 2、锐边角度着色）建模并导出 `dusk-harbor/js/models_blender.js`（`window.BLENDER_MODELS`）：
+脚本使用 `bmesh` / 轮廓放样（Catmull-Rom 纵向截面 + 超椭圆圆角截面）建模并导出 `dusk-harbor/js/models_blender.js`（`window.BLENDER_MODELS`，约 2.8 MB）：
 
-- **载具**：`sedan` 轿车（约 3.6k 三角面）、`taxi` 出租车（车顶灯箱 + 腰线）、`sports` 跑车（低趴车身、尾翼、前铲、古铜轮毂）、`van` 厢式货车（高顶货厢、侧窗、尾门结构）；分 `paint / glass / trim / chrome / lightsFront / lightsRear / taxiSign / rimBronze` 材质部件，运行时按车漆色动态绑定材质并自动计算切线。
+- **载具**（`sedan` / `taxi` / `sports` / `van`，各约 1.56–1.75 万三角面）：车身与座舱为光滑放样壳体，座舱按面分配车漆/玻璃材质，前挡风、侧窗、后挡风与车体共面贴合（不再有悬空玻璃片）；轮胎为旋转体胎壁/胎面，轮毂含轮辋、双辐/单辐条、刹车盘与卡钳；另有后视镜、门把手、格栅、灯组、包围、侧裙、尾翼、排气、车牌与车顶灯箱等细节。
+- 材质部件：`paint / glass / trim / tire / chrome / rimAlloy / rimBronze / brakeDisc / lightsFront / lightsRear / taxiSign`，运行时按车漆色动态绑定材质并自动计算切线；车漆/玻璃/轮胎采用 `tex:null` 的纯 PBR 参数（玻璃低粗糙度金属反射、无幕墙格纹），导出时按顶点属性去重。
 - **地标塔**（`landmark`）：基座裙楼 + 三段玻璃退台 + 混凝土/金属肋柱 + 霓虹腰线 + 屋面设备 + 塔尖，约 2.2k 三角面，作为楔形广场主视觉。
 - 导出坐标已由 Blender Z-up 转为游戏 Y-up 并修正绕序；运行时 `Geometry.fromBlenderPart` 计算切线后上传 VAO。
 

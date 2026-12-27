@@ -24,6 +24,7 @@
 
   const VEHMAP = {
     paint: null, glass: 'carGlass', trim: 'polymer', chrome: 'chrome', rimBronze: 'rimBronze',
+    rimAlloy: 'rimAlloy', tire: 'tire', brakeDisc: 'brakeDisc',
     lightsFront: 'lightsFront', lightsRear: 'emissiveRed', taxiSign: 'taxiSign'
   };
   const VEHICLE_NAMES = { sedan: '轿车', taxi: '出租车', sports: '跑车', van: '厢式货车' };
